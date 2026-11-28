@@ -254,15 +254,22 @@ export function metroLayout(model: MapModel, world: { w: number; h: number }, pi
   // one offset per flow over the max rank of its shared legs: the k-th leg
   // over the same unordered pair sits ceil(k/2)*5 on one side, -ceil(k/2)*5
   // on the other, so parallel lines never land on top of each other
+  // parallel legs over the same unordered station pair rank side by side:
+  // rank r sits at ceil(r/2)*5 on one side and -ceil(r/2)*5 on the other, so
+  // two flows over one leg never draw on top of each other
   const legs = new Map<string, number>();
-  for (const f of model.flows) {
-    let best = 0;
+  for (let fi = 0; fi < model.flows.length; fi++) {
+    const f = model.flows[fi];
+    const offs: number[] = [];
     for (let i = 0; i + 1 < f.steps.length; i++) {
       const key = [f.steps[i].station, f.steps[i + 1].station].sort().join(">");
-      best = Math.max(best, legs.get(key) ?? 0);
+      const rank = (legs.get(key) ?? 0) + 1;
+      legs.set(key, rank);
+      offs.push(((rank % 2 === 0 ? Math.ceil(rank / 2) : -Math.ceil(rank / 2)) * 5) || 0);
     }
-    const fl = layout.flows[model.flows.indexOf(f)];
-    fl.offset = ((best % 2 === 0 ? Math.ceil(best / 2) : -Math.ceil(best / 2)) * 5) || 0;
+    const fl = layout.flows[fi];
+    // one flow draws one curve: its offset is the offset of its busiest leg
+    fl.offset = offs.length ? offs.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0) : 0;
   }
 
   // – 6 · domain hulls behind the stations
@@ -285,24 +292,33 @@ export function metroLayout(model: MapModel, world: { w: number; h: number }, pi
  */
 export function applyInner(layout: MetroLayout, inner: Map<number, InnerSymbol>): void {
   const vars: MetroVar[] = [];
+  // class and interface rooms carry their fields along the top
   for (const r of layout.rooms) {
     const sym = inner.get(r.id);
     if (!sym) continue;
-    let y = r.y + 10;
-    for (const p of sym.params) {
-      vars.push({ id: `v${r.id}p${p.name}${p.line}`, name: p.name, line: p.line, kind: "param", uses: [], x: r.x + 12, y });
-      y += 14;
-    }
-    const lx = r.x + r.w * 0.55;
-    let ly = r.y + 14;
-    for (const l of sym.locals) {
-      vars.push({ id: `v${r.id}l${l.name}${l.line}`, name: l.name, line: l.line, kind: "local", uses: l.uses, x: lx, y: ly });
-      ly += 14;
-    }
     let fx = r.x + 20;
     for (const fl of sym.fields) {
       vars.push({ id: `v${r.id}f${fl.name}${fl.line}`, name: fl.name, line: fl.line, kind: "field", uses: [], x: fx, y: r.y + 6 });
       fx += Math.max(40, fl.name.length * 6 + 16);
+    }
+  }
+  // function and method stations open into their own small rooms: params on
+  // the left edge, locals in declaration order along the thin inner line
+  for (const st of layout.stations) {
+    if (st.kind !== "function" && st.kind !== "method") continue;
+    const sym = inner.get(Number(st.id.slice(1)));
+    if (!sym) continue;
+    const r = fnRoomOf(st);
+    let y = r.y + 20;
+    for (const p of sym.params) {
+      vars.push({ id: `v${st.id}p${p.name}${p.line}`, name: p.name, line: p.line, kind: "param", uses: [], x: r.x + 12, y });
+      y += 14;
+    }
+    const lx = r.x + r.w * 0.55;
+    let ly = r.y + 24;
+    for (const l of sym.locals) {
+      vars.push({ id: `v${st.id}l${l.name}${l.line}`, name: l.name, line: l.line, kind: "local", uses: l.uses, x: lx, y: ly });
+      ly += 14;
     }
   }
   layout.vars = vars;

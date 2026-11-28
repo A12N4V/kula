@@ -30,6 +30,8 @@ import { metroLayout, applyInner, fnRoomOf, WORLD, type MetroLayout } from "./la
 const FLOW_HEX = ["#ff6a14", "#00d2dc", "#1fd66a", "#ffc414", "#a45bff", "#2e8bff", "#ff3d8e", "#ff463a"];
 const FONT_UI = "13px 'Jost Variable', sans-serif";
 const FONT_MONO = "11px 'JetBrains Mono Variable', monospace";
+/** Sans at a world size that draws at MIN_FONT on screen – names, never paths. */
+const fontSans = (px: number) => `${px}px 'Jost Variable', sans-serif`;
 
 const Z_FAR = 0.75;      // below: hulls + interchange names only
 const Z_NEAR = 1.6;      // above: function rooms open with variables
@@ -119,7 +121,13 @@ const innerCache = new WeakMap<MapModel, Promise<Map<number, InnerSymbol>>>();
 function innerFor(model: MapModel): Promise<Map<number, InnerSymbol>> {
   let p = innerCache.get(model);
   if (!p) {
-    const ids = model.containers.filter((c) => c.kind !== "function" ? false : true).map((c) => c.id);
+    // class and interface containers carry their fields, but method and
+    // function stations are not containers themselves – their own ids must be
+    // requested too or their variable rooms never fill
+    const ids = [...new Set([
+      ...model.containers.map((c) => c.id),
+      ...model.stations.filter((s) => s.kind === "function" || s.kind === "method").map((s) => Number(s.id.slice(1))),
+    ])];
     p = (async () => {
       const out = new Map<number, InnerSymbol>();
       for (let i = 0; i < ids.length; i += 200) {
@@ -199,6 +207,9 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
   i.canvas = ctx.canvas;
   i.lastPick = sel;
   const lay = layoutFor(model, i.pins);
+  // re-apply inner on every draw: a relayout that cleared the cache rebuilds
+  // the layout without variables, so they must be re-attached here
+  applyInner(lay, i.inner);
   const px = view.scale * (devicePixelRatio || 1);
   const text = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#f0ebe3";
   const line2 = getComputedStyle(document.documentElement).getPropertyValue("--line-2").trim() || "#332d28";
@@ -253,16 +264,15 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
     ctx.lineWidth = 1;
     roundRect(ctx, r.x, r.y, r.w, r.h, 6);
     ctx.stroke();
-    // tab with the title, top-left
-    const tw = Math.max(r.label.length * 5.6 + 10, 40);
+    // tab with the title, top-left: measured from the sans face it draws in,
+    // so the tab always fits its text
+    ctx.font = fontSans(fontWorld);
+    const tw = Math.max(ctx.measureText(r.label).width + 10, 40);
     ctx.fillStyle = withAlpha(warm, 0.16);
     roundRect(ctx, r.x, r.y, tw, 16, 6);
     ctx.fill();
-    if (16 >= fontWorld) {
-      ctx.fillStyle = text;
-      ctx.font = FONT_MONO;
-      ctx.fillText(r.label, r.x + 5, r.y + 11);
-    }
+    ctx.fillStyle = text;
+    ctx.fillText(r.label, r.x + 5, r.y + 12);
     // members not on any flow: hollow dim dots so the room shows the whole class
     for (const d of r.dots) {
       if (d.onFlow || !vis(d.x, d.y, 20)) continue;
@@ -288,7 +298,7 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
 
   // – branch and loop marks at the steps that sit in such a block (middle+)
   if (view.scale >= Z_FAR) {
-    ctx.font = `${fontWorld * 1.2}px 'JetBrains Mono Variable', monospace`;
+    ctx.font = fontSans(fontWorld * 1.2);
     ctx.fillStyle = withAlpha(text, 0.7);
     for (const f of lay.flows) {
       for (const mk of f.marks) {
@@ -304,10 +314,10 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
   if (open) {
     const inner = i.inner;
     for (const st of lay.stations) {
-      const cid = st.container;
-      if (cid == null) continue;
-      const c = model.containers.find((c2) => c2.id === cid);
-      if (!c || c.kind !== "function" || !inner.get(cid)) continue;
+      // a function or method station opens its own room, keyed by its own id;
+      // its container is the class room, not the function
+      if (st.kind !== "function" && st.kind !== "method") continue;
+      if (!inner.get(Number(st.id.slice(1)))) continue;
       const fr = fnRoomOf(st);
       if (st.x + fr.w < vx0 || st.x - fr.w > vx1 || st.y + fr.h < vy0 || st.y - fr.h > vy1) continue;
       opened.set(st.id, fr);
@@ -319,7 +329,7 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
       roundRect(ctx, fr.x, fr.y, fr.w, fr.h, 6);
       ctx.stroke();
       ctx.fillStyle = withAlpha(text, 0.75);
-      ctx.font = FONT_MONO;
+      ctx.font = fontSans(fontWorld);
       ctx.fillText(st.name, fr.x + 6, fr.y + 12);
       // the thin inner line locals sit along
       ctx.strokeStyle = withAlpha(line2, 0.8);
@@ -338,7 +348,7 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
       ctx.fill();
       if (view.scale > Z_NEAR * 1.3) {
         ctx.fillStyle = withAlpha(text, 0.7);
-        ctx.font = FONT_MONO;
+        ctx.font = fontSans(fontWorld);
         ctx.fillText(`${v.kind === "param" ? "·" : ""}${v.name}`, v.x + 5, v.y + 3);
       }
     }
@@ -385,7 +395,7 @@ function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: Variant
     }
     if (labels.has(s2.id) && s2.name.length * fontWorld * 0.62 + 20 < 260) {
       ctx.fillStyle = text;
-      ctx.font = FONT_MONO;
+      ctx.font = fontSans(fontWorld);
       ctx.fillText(s2.name, s2.x + r + 6, s2.y + 4);
       i.labels.push({ id: s2.id, x: s2.x + r + 6, y: s2.y - 4, w: s2.name.length * 6.2 + 12, h: 16 });
     }
@@ -415,10 +425,15 @@ function hitMetro(i: MetroInstance, x: number, y: number, view: VariantView): Ma
     if (d < r && (!best || d < best.d)) best = { d, pick: { kind: "station", id: s2.id } };
   }
   if (best) return best.pick;
-  // rooms behind stations: a room hit is its own pick so it can be dragged
+  // rooms behind stations: the pick names the member nearest the cursor so
+  // the shared inspector opens on a real station; the drag path still moves
+  // the whole room (it reads `room` off the pick)
   for (const r of lay.rooms) {
     if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
-      return { kind: "room", id: String(r.id) } as unknown as MapPick;
+      const cand = r.dots
+        .filter((d) => d.stationId)
+        .sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy))[0];
+      if (cand?.stationId) return { kind: "station", id: cand.stationId, room: r.id } as unknown as MapPick;
     }
   }
   for (const f of lay.flows) {
@@ -501,19 +516,20 @@ function onDownCapture(e: PointerEvent) {
     return;
   }
   if (hit.kind === "station") {
+    const rid = (hit as unknown as { room?: number }).room;
+    if (rid != null) {
+      // a pick carrying `room` is a click on the room pane, not on a station:
+      // dragging it moves the whole room with its members
+      const room = lay.rooms.find((r) => r.id === rid);
+      if (!room) return;
+      const wx = (pt.x - view.ox) / view.scale, wy = (pt.y - view.oy) / view.scale;
+      i.drag = { id: `room:${room.id}`, room: room.id, dotOff: room.dots.map((d) => ({ x: d.x - wx, y: d.y - wy })) };
+      return;
+    }
     const st = lay.stations.find((s2) => s2.id === hit.id);
     if (!st) return;
     i.drag = { id: hit.id, room: null, dotOff: [{ x: st.x - (pt.x - view.ox) / view.scale, y: st.y - (pt.y - view.oy) / view.scale }] };
     return;
-  }
-  if ((hit as unknown as { kind: string }).kind === "room") {
-    const room = lay.rooms.find((r) => String(r.id) === hit.id);
-    if (!room) return;
-    const wx = (pt.x - view.ox) / view.scale, wy = (pt.y - view.oy) / view.scale;
-    i.drag = {
-      id: `room:${room.id}`, room: room.id,
-      dotOff: room.dots.map((d) => ({ x: d.x - wx, y: d.y - wy })),
-    };
   }
 }
 function onMoveCapture(e: PointerEvent) {
@@ -704,16 +720,69 @@ export function metroVariantFor(model: MapModel): Variant {
     window.addEventListener("pointermove", onMoveCapture, true);
     window.addEventListener("pointerup", onUpCapture, true);
     window.addEventListener("pointermove", onMoveHover);
+    // the shell's wheel listener is passive and cannot preventDefault; stop
+    // the page scroll here from a non-passive capture listener instead
+    window.addEventListener("wheel", (e) => {
+      if (inst?.canvas && e.target === inst.canvas) e.preventDefault();
+    }, { passive: false, capture: true });
   }
   setTimeout(() => injectControls(i), 0);
   // test handle: e2e specs read placed labels, open rooms and paint times
   (globalThis as unknown as Record<string, unknown>).__me = i;
+  // publish the metro hooks onto the shell's reserved slot without touching
+  // Map.tsx: specs drive rooms, pins and districts through these
+  // Map.tsx rebuilds its hooks object in a useMemo on every render, so the
+  // metro hooks ride on the variant itself – always the object the shell
+  // exposes this render, and no edit to Map.tsx.
+  const metroHooks = {
+    openRoomIds: () => [...i.openRooms.keys()],
+    openRoom: (id: string) => {
+      const lay = layoutFor(i.model, i.pins);
+      const st = lay.stations.find((s) => s.id === id);
+      const cv = i.canvas;
+      if (!st || !cv || !i.view) return false;
+      const r = cv.getBoundingClientRect();
+      cv.dispatchEvent(new MouseEvent("dblclick", {
+        bubbles: true, cancelable: true,
+        clientX: r.left + st.x * i.view.scale + i.view.ox,
+        clientY: r.top + st.y * i.view.scale + i.view.oy,
+      }));
+      return true;
+    },
+    resetPins: () => { clearPins(); i.pins = {}; layoutCache.get(i.model)?.clear(); relayout(i, true); },
+    dragStation: (id: string, x: number, y: number) => {
+      const st = layoutFor(i.model, i.pins).stations.find((s) => s.id === id);
+      if (!st) return false;
+      st.x = x; st.y = y;
+      writePin(id, { x, y });
+      i.pins[id] = { x, y };
+      relayout(i, true);
+      return true;
+    },
+    metrics: () => {
+      const lay = layoutFor(i.model, i.pins);
+      return {
+        pins: Object.keys(i.pins).length, innerLoaded: i.innerLoaded, vars: lay.vars,
+        openRooms: [...i.openRooms.keys()], stations: lay.stations.length,
+        labels: i.labels, offsets: [...new Set(lay.flows.map((f) => f.offset))],
+        paint: [...i.lastPaintMs], scale: i.view?.scale ?? 0,
+      };
+    },
+  };
+  Object.defineProperty(metroHooks, "showDistricts", {
+    get: () => i.showDistricts,
+    set: (v: boolean) => { i.showDistricts = v; relayout(i, true); },
+    configurable: true,
+  });
+  const legacy = (globalThis as unknown as { __kulaMap?: { hooks?: { metro?: Record<string, unknown> } } }).__kulaMap?.hooks?.metro;
+  if (legacy) Object.assign(legacy, metroHooks);
   return {
     id: "b",
     draw: (ctx, m, view, overlays, sel) => drawMetro(ctx, m, view, overlays, sel),
     hit: (x, y, view) => hitMetro(i, x, y, view),
     fit: (pick, view, set) => fitMetro(i, pick, view, set),
-  };
+    hooks: metroHooks,
+  } as Variant & { hooks: typeof metroHooks };
 }
 
 /** Pure layout for tests and the shell hook: same model and pins, same layout. */
