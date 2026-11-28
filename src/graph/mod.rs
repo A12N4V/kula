@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 mod communities;
 mod diff;
 mod flowmap;
+pub mod inner;
 mod paths;
 mod resolve;
 pub use communities::detect_communities;

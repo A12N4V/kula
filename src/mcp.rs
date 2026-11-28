@@ -35,6 +35,8 @@ fn tools() -> Value {
           "inputSchema": s(json!({ "target": { "type": "string" } }), &[]) },
         { "name": "kula_flows", "description": "Alias of flowmap – the same flows the /api/flowmap endpoint returns, entry points unrolled into ordered steps with branch flags and domains.",
           "inputSchema": s(json!({ "limit": { "type": "integer", "description": "max flows (default 30)" } }), &[]) },
+        { "name": "kula_inner", "description": "Variables inside symbols: for each id, the parameters and locals (with the lines each local is used on) of a function or method, or the fields of a class or interface. The same JSON the /api/map/inner endpoint returns. At most 200 ids per call.",
+          "inputSchema": s(json!({ "ids": { "type": "array", "items": { "type": "integer" }, "description": "graph node ids of the symbols" } }), &["ids"]) },
         { "name": "kula_fence_explain", "description": "Why a seat may or may not touch a file or symbol: the full fence chain – repository rules, then the team's task and workflow, then the seat's own fence – each layer's verdicts and the one that decided (highest wins).",
           "inputSchema": s(json!({ "target": { "type": "string", "description": "a path, path:name, or a bare symbol name" }, "seat": { "type": "string", "description": "seat name or agent id; omit for no seat" } }), &["target"]) },
         { "name": "issues", "description": "Local issues and proposals tracked in git.",
@@ -202,6 +204,11 @@ fn call(repo: &Repo, name: &str, a: &Value) -> Result<Value> {
         }
         "flows" => json!(graph::flows(&st()?, int_arg("limit", 10))?),
         "flowmap" | "kula_flows" => json!(graph::flowmap(&st()?, int_arg("limit", 60))?),
+        "kula_inner" => {
+            let ids: Vec<i64> =
+                a.get("ids").and_then(|v| v.as_array()).map(|xs| xs.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            json!(graph::inner::inner(&st()?, &ids)?)
+        }
         "kula_fence_explain" => {
             let seat = str_arg("seat");
             let x = crate::guard::explain(repo, &str_arg("target"), (!seat.is_empty()).then_some(seat.as_str()))

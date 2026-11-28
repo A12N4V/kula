@@ -105,6 +105,11 @@ export interface FlowStep { id: number; name: string; kind: string; path: string
 export interface FlowPath { id: string; entry: Node; kind: "route" | "main" | "test" | "entry"; route?: string; domain: number; steps: FlowStep[]; files: string[] }
 export interface FlowDomain { id: number; label: string; flows: number; files: string[] }
 export interface FlowMap { domains: FlowDomain[]; flows: FlowPath[] }
+/** A variable inside a symbol: param or local (with the lines it is used on), or a field. */
+export interface InnerVar { name: string; line: number }
+export interface InnerLocal extends InnerVar { uses: number[] }
+export interface InnerSymbol { id: number; params: InnerVar[]; locals: InnerLocal[]; fields: InnerVar[] }
+export interface Inner { symbols: InnerSymbol[] }
 /** A run's ledger (src/launch.rs): one file per run under .kula/runs. */
 export interface Usage { tokens_in: number; tokens_out: number; cost_usd: number; turns: number; duration_ms: number; model?: string }
 export interface SeatRun { slice: string; seat?: string; agent: string; model?: string; usage: Usage; duration_ms: number; files: number; added: number; removed: number; refusals: number; attempts: number; verdict: string; tests: boolean | null; score: number; paths?: string[]; commit?: string; note?: string }
@@ -244,6 +249,7 @@ export const api = {
   symbol: (id: number) => get<Context>(`/api/symbol/${id}`),
   impact: (id: number, dir = "up", depth = 3) => get<Impact>(`/api/impact/${id}?${q({ dir, depth })}`),
   flows: () => get<Flow[]>("/api/flows"),
+  mapInner: (ids: number[]) => get<Inner>(`/api/map/inner?${q({ ids: ids.join(",") })}`),
   isolate: (select: string[], hops = 1) => post<Slice>("/api/isolate", { select, hops }),
   scopes: () => get<Scope[]>("/api/scopes"),
   scopeSave: (name: string, select: string[], hops = 1, about = "") => post<Scope>("/api/scopes/save", { name, select, hops, about }),
