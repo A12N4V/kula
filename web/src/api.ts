@@ -232,6 +232,7 @@ export interface IndexProgress { active: boolean; phase: "idle" | "walk" | "pars
 /** A located symbol in an agent answer (src/agent.rs Ref). */
 export interface AgentRef { name: string; path: string; line: number; detail?: string }
 /** Before editing a symbol (src/agent.rs pre_edit). */
+export interface PreEdit { symbol: Node; risk: string; dependents: number; files: number; direct_callers: string[]; tests: string[]; co_changes: [string, number][]; notes: string[]; advice: string[]; direct_caller_refs: AgentRef[]; test_refs: AgentRef[]; guard: Verdict; memories: Memory[] }
 /** The working tree's graph against HEAD (src/agent.rs verify_edit). */
 export interface Verify {
   summary: { added: number; removed: number; modified: number; same: number; edges_added: number; edges_removed: number; files_touched: number };
@@ -245,6 +246,7 @@ export const api = {
   reindex: () => post("/api/index"),
   progress: () => get<IndexProgress>("/api/index/progress"),
   verify: () => get<Verify>("/api/agent/verify"),
+  preEdit: (id: number) => get<PreEdit>(`/api/agent/pre_edit/${id}`),
   graph: (level = "symbol") => get<GraphData>(`/api/graph?${q({ level })}`),
   search: (s: string) => get<Node[]>(`/api/search?${q({ q: s })}`),
   near: (path: string) => get<{ file: Node | null; symbols: Node[]; siblings: Node[] }>(`/api/near?${q({ path })}`),
