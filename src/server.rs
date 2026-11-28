@@ -318,6 +318,17 @@ async fn flowmap(State(s): State<AppState>, Query(q): Query<HashMap<String, Stri
     blocking(move || Ok(json!(graph::flowmap(&Store::open(&s.repo)?, limit)?))).await
 }
 
+/// N1: params, locals and fields for symbols by id. Query: `ids=1113,1114`
+/// (comma separated, at most 200). Classes give fields, functions give
+/// params and locals with the lines each local is used on.
+async fn map_inner(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let ids: Vec<i64> = q
+        .get("ids")
+        .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+        .unwrap_or_default();
+    blocking(move || Ok(json!(graph::inner::inner(&Store::open(&s.repo)?, &ids)?))).await
+}
+
 /// B3: why a seat may or may not touch a file or symbol – the rule chain
 /// repo → team → seat, highest wins. Query: `target` (path, `path:name`, or
 /// bare symbol name), optional `seat` (seat name or agent id).
@@ -1647,6 +1658,8 @@ pub fn router(repo: Repo, token: String) -> Router {
         .route("/api/symbol/{id}", get(symbol))
         .route("/api/impact/{id}", get(impact))
         .route("/api/flows", get(flows))
+        // N1: variables inside symbols (see the N1 block above).
+        .route("/api/map/inner", get(map_inner))
         .route("/api/flowmap", get(flowmap))
         .route("/api/fence/explain", get(fence_explain))
         .route("/api/seats", get(seats))
