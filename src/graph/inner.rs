@@ -90,15 +90,18 @@ impl Syms {
 }
 
 fn build(id: i64, s: Syms) -> SymbolInner {
-    // Uses attach by name to every entry with that name. Declaration nodes
-    // never reach the use list, so no extra filtering is needed.
+    // Uses attach by name to every entry with that name, one entry per line
+    // (a line that mentions the name three times yields one use line), sorted.
+    // Declaration nodes never reach the use list, so no extra filtering is
+    // needed.
     let mut locals: Vec<Local> = s
         .locals
         .iter()
-        .map(|(name, line)| Local {
-            name: name.clone(),
-            line: *line,
-            uses: s.uses.iter().filter(|(n, _)| n == name).map(|(_, l)| *l).collect(),
+        .map(|(name, line)| {
+            let mut uses: Vec<i64> = s.uses.iter().filter(|(n, _)| n == name).map(|(_, l)| *l).collect();
+            uses.sort_unstable();
+            uses.dedup();
+            Local { name: name.clone(), line: *line, uses }
         })
         .collect();
     locals.dedup_by(|a, b| a.name == b.name && a.line == b.line);
@@ -374,6 +377,14 @@ mod tests {
         assert_eq!(s.locals[2].name, "unused");
         assert!(s.locals[2].uses.is_empty());
         assert!(s.fields.is_empty());
+    }
+
+    #[test]
+    fn rust_uses_deduplicated_per_line() {
+        // Line 3 mentions total three times; the use list carries line 3 once.
+        let code = "fn sample() {\n    let total = 1;\n    println!(\"{} {} {}\", total, total, total);\n}\n";
+        let s = src("rust", code, 1, 4);
+        assert_eq!(s.locals[0].uses, vec![3]);
     }
 
     #[test]
