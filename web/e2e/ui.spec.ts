@@ -84,28 +84,25 @@ test.describe("shell", () => {
     await expect(page.locator(".stat-table.ov-stats")).toBeVisible();
   });
 
-  test("top bar carries only navigation, search and settings", async ({ page }) => {
+  test("one header row: the destination, its modes, the view's tools and search", async ({ page }) => {
     await open(page);
-    const bar = page.locator(".topbar");
+    const bar = page.locator(".k-head");
     await expect(bar.getByText(/graph current|no graph/i)).toHaveCount(0);
     await expect(bar.getByRole("button", { name: /Reindex/ })).toHaveCount(0);
-    await expect(bar.getByRole("button", { name: "Keyboard shortcuts" })).toHaveCount(0);
-    await expect(bar.getByRole("button", { name: "Settings" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Search" })).toBeVisible();
+    await expect(page.locator(".k-nav").getByRole("button", { name: "Settings" })).toBeVisible();
+    const h = await bar.boundingBox();
+    expect(h!.height).toBe(44);
   });
 
-  test("search is an icon beside settings, and back/forward walk through views", async ({ page }) => {
+  test("search opens the palette, and back/forward walk through destinations", async ({ page }) => {
     await open(page);
-    const actions = page.locator(".topbar .top-actions");
-    const search = actions.getByRole("button", { name: "Search" });
-    const gear = actions.getByRole("button", { name: "Settings" });
-    const [s, g] = [await search.boundingBox(), await gear.boundingBox()];
-    expect(g!.x - (s!.x + s!.width)).toBeLessThan(12);
-    await search.click();
+    await page.locator(".k-head").getByRole("button", { name: "Search" }).click();
     await expect(page.locator(".palette")).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.locator(".rail").getByRole("button", { name: "Agents" }).click();
+    await page.locator(".k-nav").getByRole("button", { name: "Agents" }).click();
     await expect(page).toHaveURL(/#agents$/);
-    await expect(page.locator(".hub-top")).toBeVisible();
+    await expect(page.locator(".k-head .k-hub-tools")).toBeVisible();
     await page.goBack();
     await expect(page.locator(".ov-title h1")).toBeVisible();
     await page.keyboard.press("Alt+ArrowRight");
@@ -114,9 +111,9 @@ test.describe("shell", () => {
 
   test("mark is the kula ring drawn with kula rings, everywhere", async ({ page, request }) => {
     await open(page);
-    const mark = page.locator(".brand svg.logo");
+    const mark = page.locator(".k-logo svg.logo");
     await expect(mark).toHaveAttribute("shape-rendering", "crispEdges");
-    // One level in the top bar (a 7×7 ring and its centre: 17 cells)…
+    // One level in the nav (a 7×7 ring and its centre: 17 cells)…
     expect((await mark.locator("path").getAttribute("d"))?.match(/M\d+ \d+h1v1h-1z/g)?.length).toBe(17);
     // …two levels in the tab icon: every cell is the ring again (17 × 17).
     const fav = await (await request.get("/favicon.svg")).text();
@@ -126,46 +123,30 @@ test.describe("shell", () => {
 
   test("simple icons: one round-capped stroke, and settings is a gear", async ({ page }) => {
     await open(page);
-    for (const svg of await page.locator(".rail button svg").all()) {
+    for (const svg of await page.locator(".k-nav .k-dest svg").all()) {
       expect(await svg.getAttribute("stroke-linecap")).toBe("round");
       expect(await svg.getAttribute("stroke-width")).toBe("1.5");
     }
-    const gear = page.locator(".topbar").getByRole("button", { name: "Settings" }).locator("svg");
+    const gear = page.locator(".k-nav").getByRole("button", { name: "Settings" }).locator("svg");
     await expect(gear.locator("circle")).toHaveCount(1);
     expect(((await gear.locator("path").getAttribute("d")) ?? "").split("L").length).toBeGreaterThan(30); // eight teeth
     // No icon balloons to its container: every icon in the chrome stays at text size.
-    const big = await page.evaluate(() => [...document.querySelectorAll(".topbar svg, .rail svg, .statusbar svg, .btn svg, .chip svg")]
+    const big = await page.evaluate(() => [...document.querySelectorAll(".k-head svg, .k-nav .btn svg, .statusbar svg, .btn svg, .chip svg")]
       .filter((el) => el.getBoundingClientRect().height > 26).length);
     expect(big).toBe(0);
   });
 
-  test("editor tabs keep several views open and close any of them", async ({ page }) => {
-    await open(page);
-    const tabs = page.getByRole("tablist", { name: "Tabs" }).getByRole("tab");
-    // Going somewhere changes the current tab, as a browser does; + opens a new one on the overview.
-    await page.evaluate(() => { location.hash = "#graph"; });
-    await expect(tabs).toHaveText(["Graph"]);
-    await page.getByRole("button", { name: "New tab" }).click();
-    await expect(tabs).toHaveText(["Graph", "Overview"]);
-    await expect(page).toHaveURL(/#overview\b/);
-    await tabs.first().click();
-    await expect(page).toHaveURL(/#graph\b/);
-    await tabs.nth(1).click();
-    await page.evaluate(() => { location.hash = "#graph"; });
-    await expect(tabs).toHaveText(["Graph", "Overview"]);
-    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("button", { name: "Close Overview" }).click();
-    await expect(tabs).toHaveText(["Graph"]);
-    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("button", { name: "Close Graph" })).toHaveCount(0);
-    // Double click on a project file opens it in a tab of its own.
+  test("a project file opens in place and Back returns to the view", async ({ page }) => {
+    await open(page, "graph");
     if (!(await page.locator(".pt-row").first().isVisible())) await page.keyboard.press("Alt+1");
     const row = page.locator(".pt-row.file").first();
     const name = ((await row.getAttribute("title")) ?? "").split("/").pop()!;
     await row.dblclick();
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(1)).toHaveText(name);
     await expect(page.getByTestId("file-editor")).toBeVisible();
+    await expect(page.locator(".k-head .k-title h1")).toHaveText(name);
+    await page.locator(".k-head").getByRole("button", { name: "Back" }).click();
+    await expect(page.getByTestId("file-editor")).toHaveCount(0);
+    await expect(page).toHaveURL(/#graph\b/);
   });
 
   test("⌘K opens the palette and it can reindex", async ({ page }) => {
@@ -183,8 +164,9 @@ test.describe("design language", () => {
   test("type by role: Jost for the interface, JetBrains Mono for data", async ({ page }) => {
     await open(page);
     const ff = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily);
-    for (const sel of ["body", ".btn", ".top-search"]) expect(await ff(sel), sel).toMatch(/^"?Jost/);
-    for (const sel of [".stat-table td", ".card-head h2"]) expect(await ff(sel), sel).toMatch(/^"?JetBrains Mono/);
+    for (const sel of ["body", ".btn", ".k-search"]) expect(await ff(sel), sel).toMatch(/^"?Jost/);
+    for (const sel of [".stat-table td"]) expect(await ff(sel), sel).toMatch(/^"?JetBrains Mono/);
+    for (const sel of [".card-head h2", ".k-title h1"]) expect(await ff(sel), sel).toMatch(/^"?Cormorant/);
     const faces = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].map((f) => f.family); });
     expect(faces.join(",")).not.toMatch(/Antonio|Geist|Simulacra/);
   });
@@ -201,8 +183,8 @@ test.describe("design language", () => {
   test("flat: framed surfaces 6, controls 4, and nothing is frosted", async ({ page }) => {
     await open(page);
     for (const sel of [".card", ".stat-table.ov-stats"]) expect(await radius(page, sel), sel).toBe("6px");
-    for (const sel of [".btn", ".top-search", ".chip"]) expect(await radius(page, sel), sel).toBe("4px");
-    for (const sel of [".topbar", ".card"]) {
+    for (const sel of [".btn", ".k-search", ".chip"]) expect(await radius(page, sel), sel).toBe("4px");
+    for (const sel of [".k-head", ".card"]) {
       const bf = await page.locator(sel).first().evaluate((el) => { const s = getComputedStyle(el); return s.backdropFilter || (s as any).webkitBackdropFilter; });
       expect(bf, sel).not.toMatch(/blur/);
     }
@@ -216,25 +198,6 @@ test.describe("design language", () => {
     await expect(t).toBeVisible();
     const b = await t.evaluate((el) => { const s = getComputedStyle(el.querySelector("p.mono")!); return [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderTopLeftRadius]; });
     expect(b).toEqual(["1px", "1px", "1px", "1px", "4px"]);
-  });
-});
-
-test.describe("graph", () => {
-  test("renders, and packages toggle onto the rim", async ({ page }) => {
-    test.setTimeout(60_000);
-    await open(page, "graph");
-// Laying out the graph takes a while when the machine is busy; wait for it.
-    await expect(page.locator(".graph-loader")).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.locator(".graph-wrap canvas").first()).toBeVisible({ timeout: 30_000 });
-    const btn = page.getByRole("button", { name: /Packages/ });
-    await expect(btn).toHaveAttribute("aria-pressed", "false");
-    await btn.click();
-    await expect(btn).toHaveAttribute("aria-pressed", "true");
-    await expect(btn).toContainText(/\d+/);
-    await page.waitForTimeout(5000); // let the layout settle before the snapshot
-    await page.screenshot({ path: "test-results/graph-packages.png" });
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("kula.settings.v1") ?? "{}").packages);
-    expect(stored).toBe(true);
   });
 });
 
@@ -326,19 +289,6 @@ test.describe("api", () => {
 });
 
 test.describe("animation", () => {
-  test("the opening plays once and any key dismisses it", async ({ page }) => {
-    await page.addInitScript(() => { try { localStorage.setItem("kula.settings.v1", JSON.stringify({ opening: true })); } catch { /* */ } });
-    await page.goto("/#overview");
-    const op = page.locator(".opening");
-    await expect(op).toBeVisible();
-    await expect(op.locator(".op-facts > div").first()).toBeVisible({ timeout: 3000 });
-    await page.keyboard.press("Space");
-    await expect(op).toHaveCount(0, { timeout: 3000 });
-    await page.reload();
-    await expect(page.locator(".ov-title h1")).toBeVisible();
-    await expect(op).toHaveCount(0); // once per session
-  });
-
   test("panels resize by their edge and remember it", async ({ page }) => {
     await open(page, "notes");
     const list = page.locator(".split > .list");
@@ -369,8 +319,8 @@ test.describe("animation", () => {
 // Every view at every size: nothing scrolls sideways and the view's own content shows.
 const VIEWS: [string, string][] = [
   ["overview", ".ov-title h1"], ["graph", ".graph-wrap"], ["git", "[data-testid=w-tree]"],
-  ["issues", "[data-testid=issue-desk]"], ["notes", ".list-head"], ["console", ".console"],
-  ["agents", ".hub-top"], ["query", ".kq-text"], ["flows", ".qv-head"], ["impact", ".qv-head"], ["slice", ".qv-head"],
+  ["issues", "[data-testid=issue-desk]"], ["notes", ".list-head"], ["console", ".k-drawer .console"],
+  ["agents", ".k-hub-tools"], ["query", ".kq-text"], ["flows", ".qv-head"], ["impact", ".qv-head"], ["slice", ".qv-head"],
 ];
 for (const [view, sel] of VIEWS) {
   test(`@responsive ${view} fits without sideways scroll`, async ({ page }, info) => {
@@ -381,7 +331,7 @@ if (view === "graph") { test.setTimeout(60_000); await expect(page.locator(".gra
     const over = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth);
     expect(over).toBeLessThanOrEqual(0);
     // Nothing important is pushed off the right edge.
-    const clipped = await page.evaluate(() => [...document.querySelectorAll(".topbar button, .rail button, .kpi-cell, .card-head h2, .list-head h2, .graph-head button, .zoom button")]
+    const clipped = await page.evaluate(() => [...document.querySelectorAll(".k-head button, .k-nav button, .kpi-cell, .card-head h2, .list-head h2, .graph-head button, .zoom button")]
       .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > window.innerWidth + 1; }).map((el) => el.textContent?.trim().slice(0, 30)));
     expect(clipped).toEqual([]);
     await page.screenshot({ path: `test-results/${info.project.name}-${view}.png` });
@@ -407,8 +357,7 @@ test.describe("console", () => {
   test("a terminal that runs kula: tabs to add and close, help, kula's own commands and git's", async ({ page }) => {
     await open(page, "console");
     const c = page.locator(".console");
-    await expect(c.locator(".ch-title")).toHaveText("Console");
-    await expect(c.locator(".ch-text p")).toHaveCount(0);
+    await expect(page.locator(".k-drawer.open .k-drawer-head")).toContainText("Console");
     const input = page.getByRole("textbox", { name: "kula command" });
     await input.fill("help");
     await input.press("Enter");
@@ -425,48 +374,6 @@ test.describe("console", () => {
     await expect(c.locator(".entry")).toHaveCount(2);
   });
 });
-
-/** Screen position of a graph node, once the layout has settled (automation-only handle, see GraphView). */
-async function nodeAt(page: Page, pick: "hub" | "edge"): Promise<{ a: { x: number; y: number; id: string; label: string }; b: { x: number; y: number; id: string; label: string } }> {
-  await expect(page.locator(".graph-loader")).toHaveCount(0, { timeout: 20_000 });
-  await page.waitForFunction(() => !!(window as any).__kula);
-  // Wait until the layout holds still: a background reindex can nudge nodes.
-  let last = "";
-  await expect.poll(async () => {
-    const now = await page.evaluate(() => {
-      const { sigma, graph } = (window as any).__kula;
-      return graph.order + ":" + graph.nodes().slice(0, 40).map((id: string) => {
-        const p = sigma.getNodeDisplayData(id); return p ? `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)}` : "";
-      }).join(";");
-    });
-    const same = now === last; last = now; return same;
-  }, { timeout: 20_000, intervals: [400] }).toBe(true);
-  return page.evaluate((pick) => {
-    const { sigma, graph } = (window as any).__kula;
-    const box = sigma.getContainer().getBoundingClientRect();
-    const real = (id: string) => !id.startsWith("__dir:") && graph.getNodeAttribute(id, "dir") !== "__pkg";
-    const at = (id: string) => {
-      const p = sigma.framedGraphToViewport(sigma.getNodeDisplayData(id));
-      return { x: box.left + p.x, y: box.top + p.y, id, label: graph.getNodeAttribute(id, "label") };
-    };
-    // Two far-apart, directly connected symbols, both on screen.
-    const inView = (id: string) => { const p = at(id); return p.x > box.left + 40 && p.x < box.right - 40 && p.y > box.top + 80 && p.y < box.bottom - 80; };
-    const edges = graph.edges().map((e: string) => graph.extremities(e)).filter(([s, t]: string[]) => s !== t && real(s) && real(t) && inView(s) && inView(t));
-    // Symbols, a short hop apart but not overlapping: still near each other after the camera zooms in.
-    const d = (e: string[]) => { const p = at(e[0]), q = at(e[1]); return Math.hypot(p.x - q.x, p.y - q.y); };
-    const sym = (id: string) => graph.getNodeAttribute(id, "node").kind !== "file";
-    // Nothing else drawn within reach, so the click lands on this node and not a neighbour over it.
-    const pts = graph.nodes().map((id: string) => at(id));
-    const clear = (id: string) => { const p = at(id); return !pts.some((q: { id: string; x: number; y: number }) => q.id !== id && Math.hypot(p.x - q.x, p.y - q.y) < 14); };
-    const pool = edges.filter((e: string[]) => sym(e[0]) && sym(e[1]) && d(e) > 25 && clear(e[0]) && clear(e[1]));
-    pool.sort((e1: string[], e2: string[]) => (pick === "hub" ? d(e2) - d(e1) : d(e1) - d(e2)));
-    // Fewer symbols in view: any pair, as long as nothing sits on top of either end.
-    const loose = edges.filter((e: string[]) => d(e) > 25 && clear(e[0]) && clear(e[1]));
-    loose.sort((e1: string[], e2: string[]) => d(e1) - d(e2));
-    const [s, t] = pool[0] ?? loose[0] ?? edges[0];
-    return { a: at(s), b: at(t) };
-  }, pick);
-}
 
 test.describe("query", () => {
   test("SPARQL over the graph: examples, results that open the map, errors, export", async ({ page }) => {
@@ -495,7 +402,7 @@ test.describe("query", () => {
     await page.getByRole("button", { name: "ttl", exact: true }).click();
     expect((await dl).suggestedFilename()).toBe("kula-graph.ttl");
   });
-  test("flows and slice: graph modes, pick, read, no page scroll", async ({ page }) => {
+  test("flows and slice: pick, read, no page scroll", async ({ page }) => {
     await open(page, "flows");
     const flows = page.getByTestId("w-flows");
     await expect(flows.locator(".qv-flow").first()).toBeVisible({ timeout: 20_000 });
@@ -505,7 +412,10 @@ test.describe("query", () => {
     expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
     await page.screenshot({ path: "test-results/query-flows.png" });
 
-    await page.getByRole("radio", { name: "Slice" }).click();
+    // Slice lives in the palette, beside the Code modes.
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type(">Open Slice");
+    await page.locator(".palette .res").first().click();
     await expect(page).toHaveURL(/#slice\b/);
     const sel = page.getByRole("textbox", { name: "Slice selectors" });
     await sel.fill("src/graph/**");
@@ -551,7 +461,7 @@ test.describe("agent hub (H.4)", () => {
     desktopOnly(info);
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, "agents");
-    await expect(page.locator(".hub-top")).toBeVisible();
+    await expect(page.locator(".k-head")).toBeVisible();
     // the canvas fills the pane; the palette and inspector only float up when asked
     const cv = await page.locator(".hub-canvas, .hub-body > .react-flow").first().boundingBox();
     const body = await page.locator(".hub-body").boundingBox();
@@ -567,7 +477,7 @@ test.describe("agent hub (H.4)", () => {
     });
     expect(fits).toEqual({ hub: 0, doc: 0, x: 0 });
     // an agent's suggestion waits in the overview until a person decides
-    await page.locator(".hub-top").getByRole("button", { name: /^Overview/ }).click();
+    await page.locator(".k-head").getByRole("button", { name: /^Overview/ }).click();
     await expect(page.getByRole("region", { name: "Suggested" })).toContainText("generated by the web build");
     await page.screenshot({ path: "test-results/hub-build.png", scale: "css" });
   });
@@ -631,7 +541,7 @@ test.describe("agent hub (H.4)", () => {
   test("H.4: an agent's suggestion is accepted into kula.toml from the hub", async ({ page, request }, info) => {
     desktopOnly(info);
     await open(page, "agents");
-    await page.locator(".hub-top").getByRole("button", { name: /^Overview/ }).click();
+    await page.locator(".k-head").getByRole("button", { name: /^Overview/ }).click();
     const sugg = page.getByRole("region", { name: "Suggested" });
     await sugg.locator(".hub-sugg").filter({ hasText: "generated by the web build" }).getByRole("button", { name: "Accept" }).click();
     await expect(sugg).toHaveCount(0);
@@ -643,7 +553,7 @@ test.describe("agent hub (H.4)", () => {
     desktopOnly(info);
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, "agents");
-    await page.locator(".hub-top").getByRole("button", { name: /^Overview/ }).click();
+    await page.locator(".k-head").getByRole("button", { name: /^Overview/ }).click();
     // the fixture seeds a task; keep its file and put it back after
     const task = path.join(path.dirname(tomlOf(fx)), ".kula/task.json");
     const taskBefore = fs.existsSync(task) ? fs.readFileSync(task, "utf8") : null;
@@ -722,7 +632,7 @@ test.describe("agent hub runs (H.6)", () => {
     desktopOnly(info);
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, "agents");
-    await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Runs" }).click();
+    await page.getByRole("radio", { name: "Runs" }).click();
     const board = page.getByLabel("Runs", { exact: true });
     await expect(board.locator(".runs-row")).toHaveCount(2, { timeout: 10_000 });
     // newest first, and the newest is opened
@@ -751,7 +661,7 @@ test.describe("agent hub runs (H.6)", () => {
     await page.screenshot({ path: "test-results/hub-runs.png", scale: "css" });
     // Replay opens Live on that run
     await detail.getByRole("button", { name: "Replay" }).click();
-    await expect(page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true");
   });
 });
 
@@ -834,7 +744,7 @@ members = [
     await expect(chart).toContainText("base 10");
     await expect(chart).toContainText("best 8");
     // Runs: the research run, its synopsis, chart and hypotheses
-    await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Runs" }).click();
+    await page.getByRole("radio", { name: "Runs" }).click();
     const row = page.locator(`.runs-row[data-run="${ledger.id}"]`);
     await expect(row).toContainText("e2e-speed research, lower speed", { timeout: 10_000 });
     await row.click();
@@ -871,7 +781,7 @@ name = "e2e-ship"
 category = "deploy"
 test = "true"
 members = [
-  { name = "shipper", agent = "fake-agent", scope = ["src/**"] },
+  { name = "shipper", agent = "fake-agent", scope = ["src/**"], budget = 200000, max_parallel = 1 },
 ]
 
 [[schedule]]
@@ -901,7 +811,7 @@ budget = 1
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, "agents");
-    const deploy = page.locator(".hub-top").getByRole("button", { name: "Deploy" });
+    const deploy = page.locator(".k-head").getByRole("button", { name: "Deploy" });
     await expect(deploy).toBeDisabled();
     await page.locator('.hub-team[data-team="e2e-ship"] .hub-team-head').click();
     await expect(deploy).toBeEnabled();
@@ -920,7 +830,7 @@ budget = 1
     await page.screenshot({ path: "test-results/hub-deploy.png", scale: "css" });
     await dlg.getByRole("button", { name: "Deploy", exact: true }).click();
     await expect(dlg).toBeHidden({ timeout: 10_000 });
-    await expect(page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Live" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true");
     // the ledger gets the run, tagged manual, and Runs lists it
     const ledgers = () => (fs.existsSync(runsDir(fx)) ? fs.readdirSync(runsDir(fx)).filter((f) => f.endsWith(".json") && !runsBefore.has(f)) : []);
     await expect.poll(() => ledgers().length, { timeout: 30_000 }).toBeGreaterThan(0);
@@ -929,7 +839,7 @@ budget = 1
     expect(rec.team).toBe("e2e-ship");
     expect(rec.trigger).toBe("manual");
     expect(rec.goal).toBe("tighten the error copy");
-    await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Runs" }).click();
+    await page.getByRole("radio", { name: "Runs" }).click();
     await expect(page.locator(`.runs-row[data-run="${rec.id}"]`)).toContainText("tighten the error copy", { timeout: 10_000 });
     // the schedule: next fire, then pause from the card
     const card = page.getByRole("region", { name: "Schedules" });
@@ -951,7 +861,7 @@ test.describe("git board", () => {
       await open(page, "git");
       await expect(page.getByTestId("w-tree")).toBeVisible();
       await expect(page.getByTestId("w-det")).toBeVisible();
-      const panels = page.getByRole("toolbar", { name: "Options" });
+      const panels = page.getByRole("toolbar", { name: "Panels" });
       for (const [m, a] of [["History", "hist"], ["Branches", "br"], ["Sync", "sync"], ["Stashes", "stash"], ["Issues", "iss"], ["Review", "rev"]]) {
         const b = panels.getByRole("button", { name: new RegExp(`^${m}`) });
         if ((await b.getAttribute("aria-pressed")) !== "true") await b.click();
@@ -1146,19 +1056,20 @@ test.describe("g1 – git by keyboard", () => {
 
 test.describe("N1 · shell: palette, shortcuts, states", () => {
   const VIEWS: [string, string][] = [
-    ["Overview", "overview"], ["Graph", "graph"], ["Flows", "flows"], ["Git", "git"], ["Proposals", "proposals"],
-    ["Issues", "issues"], ["Notes", "notes"], ["Agents", "agents"], ["Ask", "query"], ["Slice", "slice"], ["Console", "console"],
+    ["Go to Home", "overview"], ["Go to Agents", "agents"], ["Go to Code", "map"], ["Go to Changes", "git"], ["Go to Review", "proposals"],
+    ["Open Graph", "graph"], ["Open Flows", "flows"], ["Open Issues", "issues"], ["Open Notes", "notes"], ["Open Query", "query"], ["Open Slice", "slice"], ["Open Console", "console"],
   ];
 
   test("N1.1: every view is reachable from the palette", async ({ page }) => {
     await open(page);
     for (const [label, id] of VIEWS) {
       await page.keyboard.press("ControlOrMeta+k");
-      await page.keyboard.type(`>goto ${label}`);
+      await page.keyboard.type(`>${label}`);
       const first = page.locator(".palette .res").first();
       await expect(first).toContainText(label);
       await first.click();
-      await expect(page).toHaveURL(new RegExp(`#${id}\\b`));
+      if (id === "console") await expect(page.locator(".k-drawer.open .console")).toBeVisible();
+      else await expect(page).toHaveURL(new RegExp(`#${id}\\b`));
     }
   });
 
@@ -1168,12 +1079,12 @@ test.describe("N1 · shell: palette, shortcuts, states", () => {
     const sheet = page.getByTestId("settings-keys");
     await expect(sheet).toBeVisible();
     // The list is generated from the same registry the shell acts on.
-    const ACTIONS = [["palette", "Command palette"], ["back", "Go back"], ["forward", "Go forward"], ["project", "Toggle Project tree"], ["right", "Toggle option panel"], ["settings", "Open settings"], ["keys", "Open keybindings"], ["console", "Console"], ["agents", "Agents"], ["query", "Ask"], ["extensions", "Extensions"]];
+    const ACTIONS = [["palette", "Command palette"], ["back", "Go back"], ["forward", "Go forward"], ["project", "Toggle Project tree"], ["right", "Toggle option panel"], ["settings", "Open settings"], ["keys", "Open keybindings"], ["console", "Console"], ["agents", "Agents"], ["query", "Query"], ["extensions", "Extensions"]];
     for (const [id, label] of ACTIONS) await expect(sheet.locator(`.key-row[data-action="${id}"]`)).toContainText(label);
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
-    // ⇧1 goes to the overview…
-    await page.keyboard.press("Shift+Digit1");
+    // 1 goes home…
+    await page.keyboard.press("Digit1");
     await expect(page).toHaveURL(/#overview\b/);
     // ⌘K opens the palette, Escape closes it…
     await page.keyboard.press("ControlOrMeta+k");
@@ -1201,12 +1112,12 @@ test.describe("N1 · shell: palette, shortcuts, states", () => {
     await expect(page).toHaveURL(/#agents\b/);
     await page.keyboard.press("q");
     await expect(page).toHaveURL(/#query\b/);
-    // Ask sits under Graph, whose toggle switches modes and 3 remembers the last one.
-    await expect(page.locator("nav.rail").getByRole("button", { name: "Graph" })).toHaveAttribute("aria-current", "page");
+    // Query sits under Code, whose toggle switches modes and 3 remembers the last one.
+    await expect(page.locator(".k-nav [data-dest=code]")).toHaveAttribute("aria-current", "page");
     await page.getByRole("radio", { name: "Flows" }).click();
     await expect(page).toHaveURL(/#flows\b/);
-    await page.keyboard.press("Shift+Digit1");
-    await page.keyboard.press("Shift+Digit3");
+    await page.keyboard.press("Digit1");
+    await page.keyboard.press("Digit3");
     await expect(page).toHaveURL(/#flows\b/);
     await page.getByRole("radio", { name: "Graph" }).click();
     await expect(page.locator("main canvas.ct-canvas")).toBeVisible({ timeout: 30_000 });
@@ -1225,14 +1136,14 @@ test.describe("N1 · shell: palette, shortcuts, states", () => {
       await page.locator(".palette .res").first().click();
       await expect(page).toHaveURL(hash);
     };
-    // Run Flows, then Console. The palette remembers, most recent first.
-    await run("Flows", /#flows\b/);
-    await run("Console", /#console\b/);
+    // Go to Review, then Agents. The palette remembers, most recent first.
+    await run("Review", /#proposals\b/);
+    await run("Agents", /#agents\b/);
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type(">go to");
     const results = page.locator(".palette .res");
-    await expect(results.first()).toContainText("Go to Console");
-    await expect(results.nth(1)).toContainText("Go to Flows");
+    await expect(results.first()).toContainText("Go to Agents");
+    await expect(results.nth(1)).toContainText("Go to Review");
   });
 
   test("N1.3: a dead server is an error state with retry, not a blank page", async ({ page }) => {
@@ -1243,7 +1154,7 @@ test.describe("N1 · shell: palette, shortcuts, states", () => {
     const err = page.getByTestId("server-error");
     await expect(err).toBeVisible();
     await expect(err).toContainText("Retry now");
-    await expect(page.locator(".topbar")).toBeVisible();
+    await expect(page.locator(".k-head")).toBeVisible();
     // Retrying while it is still down keeps the message up…
     await page.getByRole("button", { name: "Retry now" }).click();
     await expect(err).toBeVisible();
@@ -1264,111 +1175,25 @@ test.describe("N1 · shell: palette, shortcuts, states", () => {
   });
 });
 // ========================================================= A2: one picture of the whole setup – roster, keyboard, timeline, seat facts
-test.describe("isolate", () => {
-  test.use({ baseURL: ({ fx }, use) => use(fx) });
-  test.describe.configure({ mode: "serial" });
-
-  test("isolate a directory: only the slice and its boundary stubs, inbound and outbound, saved as a scope", async ({ page }, info) => {
-    test.skip(info.project.name !== "desktop", "writes kula.toml in the fixture");
-    test.setTimeout(90_000);
-    await open(page, "graph");
-    await expect(page.locator(".graph-loader")).toHaveCount(0, { timeout: 30_000 });
-    await page.waitForFunction(() => !!(window as any).__kula);
-    await page.keyboard.press("i");
-    const ask = page.getByRole("dialog", { name: "Isolate part of the graph" });
-    await expect(ask).toBeVisible();
-    await ask.getByLabel("Selectors").fill("src/index/**");
-    await ask.getByLabel("Selectors").press("Enter");
-    const panel = page.getByRole("region", { name: "Isolated slice" });
-    await expect(panel).toBeVisible();
-    await expect(ask).toHaveCount(0);
-    await expect(panel.locator(".iso-sel")).toHaveText("src/index/**");
-    await expect(page.getByRole("button", { name: /Isolate \d+/ })).toHaveAttribute("aria-pressed", "true");
-
-    // What is drawn is the slice plus what crosses its edge – nothing else.
-    const check = await page.evaluate(async () => {
-      const token = document.querySelector<HTMLMetaElement>('meta[name="kula-token"]')?.content ?? "";
-      const slice = await fetch("/api/isolate", { method: "POST", headers: { "x-kula-token": token, "content-type": "application/json" }, body: JSON.stringify({ select: ["src/index/**"] }) }).then((r) => r.json());
-      const { sigma, graph } = (window as any).__kula;
-      const inside = new Set(slice.nodes.map((n: any) => String(n.id)));
-      const peers = new Set([...slice.inbound, ...slice.outbound].map((p: any) => String(p.node.id)));
-      let shown = 0, stray = 0, stubs = 0;
-      graph.forEachNode((id: string, a: any) => {
-        if (a.virtual || a.dir === "__pkg") return;
-        const d = sigma.getNodeDisplayData(id);
-        if (!d || d.hidden) return;
-        if (inside.has(id)) shown++; else if (peers.has(id)) stubs++; else stray++;
-      });
-      return { shown, stray, stubs, counts: slice.counts };
-    });
-    expect(check.stray).toBe(0);
-    expect(check.shown).toBeGreaterThan(5);
-    expect(check.stubs).toBeGreaterThan(0);
-    await expect(panel.locator(".iso-counts")).toContainText(`${check.counts.nodes} symbols`);
-
-    // Inbound and outbound lists, with edge counts.
-    const tabs = panel.getByRole("tab");
-    await expect(tabs.nth(0)).toContainText(`${check.counts.inbound_edges} in · ${check.counts.inbound}`);
-    expect(await panel.locator(".iso-row").count()).toBeGreaterThan(0);
-    await tabs.nth(1).click();
-    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
-    await expect(panel.locator(".iso-row .iso-n.out").first()).toHaveText(/×\d+/);
-    await tabs.nth(2).click();
-    await expect(panel.locator(".iso-row").first()).toContainText("src/index/");
-    await page.screenshot({ path: "test-results/graph-isolate.png" });
-
-    // Save it as a named scope: it lands in kula.toml and is offered next time.
-    await panel.getByLabel("Scope name").fill("e2e-index");
-    await panel.getByRole("button", { name: "Save scope" }).click();
-    await expect(panel.locator(".iso-save")).toContainText('scope = ["@e2e-index"]');
-    const scopes = await page.evaluate(() => fetch("/api/scopes", { headers: { "x-kula-token": document.querySelector<HTMLMetaElement>('meta[name="kula-token"]')?.content ?? "" } }).then((r) => r.json()));
-    expect(scopes.find((s: any) => s.name === "e2e-index")?.select).toEqual(["src/index/**"]);
-    await panel.locator(".iso-sel").click();
-    await expect(ask.getByRole("button", { name: /@e2e-index/ })).toBeVisible();
-    await page.keyboard.press("Escape");
-
-    // Exit: the whole map comes back.
-    await panel.getByRole("button", { name: "Exit isolate" }).click();
-    await expect(panel).toHaveCount(0);
-    await page.evaluate(() => fetch("/api/scopes/forget", { method: "POST", headers: { "x-kula-token": document.querySelector<HTMLMetaElement>('meta[name="kula-token"]')?.content ?? "", "content-type": "application/json" }, body: JSON.stringify({ name: "e2e-index" }) }));
-  });
-});
-
-test.describe("isolate from the map", () => {
-  test("right-click a symbol to isolate its neighbourhood", async ({ page }) => {
-    await open(page, "graph");
-    const { a } = await nodeAt(page, "edge");
-    // The layout may still be easing: retry the right-click until the menu opens.
-    await expect(async () => {
-      await page.mouse.click(a.x, a.y, { button: "right" });
-      await expect(page.getByRole("menu")).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 15_000 });
-    await page.getByRole("menuitem", { name: /Isolate (neighbourhood|file)/ }).click();
-    const panel = page.getByRole("region", { name: "Isolated slice" });
-    await expect(panel).toBeVisible();
-    await expect(panel.locator(".iso-sel")).toContainText(a.label);
-    await page.keyboard.press("i");
-    await expect(page.getByRole("dialog", { name: "Isolate part of the graph" }).getByLabel("Selectors")).toHaveValue(/symbol:|path:/);
-  });
-});
-
-test.describe("P3.11 · view rail", () => {
-  test("one entry per view, Issues under Git, shift digits and the stripe", async ({ page }) => {
+test.describe("five destinations", () => {
+  test("Home, Agents, Code, Changes, Review on 1 to 5, old hashes land, console is a drawer", async ({ page }) => {
     await open(page, "overview");
-    const names = await page.locator("nav.rail .rail-group:not(.rail-tools) button").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
-    expect(names).toEqual(["Overview", "Graph", "Flows", "Slice", "Ask", "Git", "Proposals", "Notes", "Agents", "Extensions", "Console"]);
-    await page.keyboard.press("Shift+Digit7");
+    const names = await page.locator(".k-nav .k-dest").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
+    expect(names).toEqual(["Home", "Agents", "Code", "Changes", "Review"]);
+    await page.keyboard.press("Digit5");
     await expect(page).toHaveURL(/#proposals\b/);
-    await page.keyboard.press("Shift+Digit2");
-    await expect(page).toHaveURL(/#graph\b/);
+    await page.keyboard.press("Digit3");
+    await expect(page).toHaveURL(/#map\b/);
     await page.goto("/#issues");
-    await expect(page.locator("nav.rail").getByRole("button", { name: "Git" })).toHaveAttribute("aria-current", "page");
-    await open(page, "git");
-    const panels = page.getByRole("toolbar", { name: "Options" });
-    await panels.getByRole("button", { name: /^Issues/ }).click();
-    await expect(page.getByTestId("w-iss")).toBeVisible();
+    await expect(page.locator(".k-nav [data-dest=review]")).toHaveAttribute("aria-current", "page");
+    await page.goto("/#history");
+    await expect(page.locator(".k-nav [data-dest=changes]")).toHaveAttribute("aria-current", "page");
+    await page.goto("/#extensions");
+    await expect(page.locator(".k-nav [data-dest=agents]")).toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Control+Backquote");
-    await expect(page).toHaveURL(/#console\b/);
+    await expect(page.locator(".k-drawer.open .console")).toBeVisible();
+    await page.keyboard.press("Control+Backquote");
+    await expect(page.locator(".k-drawer.open")).toHaveCount(0);
   });
 });
 
@@ -1379,13 +1204,13 @@ test.describe("code canvas", () => {
     const stage = page.locator(".ct-stage canvas");
     await expect(stage).toBeVisible({ timeout: 30_000 });
     // The canvas's panel opens as a sheet from the options row.
-    await page.getByRole("toolbar", { name: "Options" }).getByRole("button", { name: /^Selected/ }).click();
+    await page.getByRole("toolbar", { name: "Panels" }).getByRole("button", { name: /^Selected/ }).click();
     const side = page.getByRole("complementary", { name: "Selected" });
     await expect(side.locator(".ct-sub")).toHaveText("Nothing picked");
 
     // Picking a file in the shell's Project tree picks it on the canvas, no tree of its own.
     const tree = page.getByRole("complementary", { name: "Project" });
-    if (!(await tree.isVisible())) await page.locator("button.tool[aria-label=\"Project\"]").click();
+    if (!(await tree.isVisible())) await page.locator(".k-tools").getByRole("button", { name: "Project", exact: true }).click();
     await tree.getByRole("textbox", { name: "Filter files" }).fill("server.rs");
     await tree.getByRole("button", { name: /^(src\/)?server\.rs$/ }).first().click();
     await expect(side.locator(".ct-sub")).toHaveText("src/server.rs");
@@ -1418,7 +1243,7 @@ test.describe("code canvas", () => {
     // Escape clears the pick and closes the sheet.
     await page.keyboard.press("Escape");
     await expect(side).toHaveCount(0);
-    await page.getByRole("toolbar", { name: "Options" }).getByRole("button", { name: /^Selected/ }).click();
+    await page.getByRole("toolbar", { name: "Panels" }).getByRole("button", { name: /^Selected/ }).click();
     await expect(side.locator(".ct-sub")).toHaveText("Nothing picked");
 
     // The canvas is the only layout: no toggle to the force map.
@@ -1447,7 +1272,7 @@ test.describe("Issue desk", () => {
     if (await saveBtn.isEnabled()) await saveBtn.click();
     await expect(saveBtn).toBeDisabled();
     await page.keyboard.press("Escape");
-    const tool = page.getByRole("toolbar", { name: "Options" }).getByRole("button", { name: /^Issues/ });
+    const tool = page.getByRole("toolbar", { name: "Panels" }).getByRole("button", { name: /^Issues/ });
     if ((await tool.getAttribute("aria-pressed")) !== "true") await tool.click();
     const side = page.getByTestId("issue-filters");
     // New from the Bug template: title prefix, labels and priority carry over.

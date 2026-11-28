@@ -105,13 +105,6 @@ export interface FlowStep { id: number; name: string; kind: string; path: string
 export interface FlowPath { id: string; entry: Node; kind: "route" | "main" | "test" | "entry"; route?: string; domain: number; steps: FlowStep[]; files: string[] }
 export interface FlowDomain { id: number; label: string; flows: number; files: string[] }
 export interface FlowMap { domains: FlowDomain[]; flows: FlowPath[] }
-/** A parameter or class field inside a symbol (src/graph/inner.rs). */
-export interface InnerVar { name: string; line: number }
-/** A local and the lines it is read on inside its symbol. */
-export interface InnerLocal { name: string; line: number; uses: number[] }
-/** Params, locals and fields of one symbol, asked for by graph node id. */
-export interface InnerSymbol { id: number; params: InnerVar[]; locals: InnerLocal[]; fields: InnerVar[] }
-export interface Inner { symbols: InnerSymbol[] }
 /** A run's ledger (src/launch.rs): one file per run under .kula/runs. */
 export interface Usage { tokens_in: number; tokens_out: number; cost_usd: number; turns: number; duration_ms: number; model?: string }
 export interface SeatRun { slice: string; seat?: string; agent: string; model?: string; usage: Usage; duration_ms: number; files: number; added: number; removed: number; refusals: number; attempts: number; verdict: string; tests: boolean | null; score: number; paths?: string[]; commit?: string; note?: string }
@@ -232,7 +225,6 @@ export interface IndexProgress { active: boolean; phase: "idle" | "walk" | "pars
 /** A located symbol in an agent answer (src/agent.rs Ref). */
 export interface AgentRef { name: string; path: string; line: number; detail?: string }
 /** Before editing a symbol (src/agent.rs pre_edit). */
-export interface PreEdit { symbol: Node; risk: string; dependents: number; files: number; direct_callers: string[]; tests: string[]; co_changes: [string, number][]; notes: string[]; advice: string[]; direct_caller_refs: AgentRef[]; test_refs: AgentRef[]; guard: Verdict; memories: Memory[] }
 /** The working tree's graph against HEAD (src/agent.rs verify_edit). */
 export interface Verify {
   summary: { added: number; removed: number; modified: number; same: number; edges_added: number; edges_removed: number; files_touched: number };
@@ -246,7 +238,6 @@ export const api = {
   reindex: () => post("/api/index"),
   progress: () => get<IndexProgress>("/api/index/progress"),
   verify: () => get<Verify>("/api/agent/verify"),
-  preEdit: (id: number) => get<PreEdit>(`/api/agent/pre_edit/${id}`),
   graph: (level = "symbol") => get<GraphData>(`/api/graph?${q({ level })}`),
   search: (s: string) => get<Node[]>(`/api/search?${q({ q: s })}`),
   near: (path: string) => get<{ file: Node | null; symbols: Node[]; siblings: Node[] }>(`/api/near?${q({ path })}`),
@@ -278,7 +269,6 @@ export const api = {
   overview: () => get<Overview>("/api/overview"),
   agents: () => get<AgentsInfo>("/api/agents"),
   flowmap: (limit = 60) => get<FlowMap>(`/api/flowmap?${q({ limit })}`),
-  mapInner: (ids: number[]) => get<Inner>(`/api/map/inner?${q({ ids: ids.join(",") })}`),
   runs: () => get<RunsInfo>("/api/runs"),
   run: (id: string) => get<RunDetail>(`/api/runs/${encodeURIComponent(id)}`),
   deploy: (o: DeployOpts) => post<Deployed>("/api/deploy", o),
