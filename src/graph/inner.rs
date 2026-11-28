@@ -172,13 +172,19 @@ fn walk(node: &TsNode, bytes: &[u8], start: usize, end: usize, out: &mut Syms) {
         let gp = parent.as_ref().and_then(|p| p.parent()).map(|p| p.kind()).unwrap_or("");
         let decl = match (kind, pk) {
             ("identifier", "parameter") => Some(Decl::Param),
-            ("identifier", "let_declaration") | ("identifier", "const_item") if is_field(parent.as_ref(), "pattern") || is_field(parent.as_ref(), "name") => {
+            ("identifier", "let_declaration") | ("identifier", "const_item")
+                if is_field(parent.as_ref(), "pattern") || is_field(parent.as_ref(), "name") =>
+            {
                 Some(Decl::Local)
             }
             ("identifier", "formal_parameters") | ("identifier", "optional_parameter") => Some(Decl::Param),
-            ("identifier", "required_parameter") if is_field(parent.as_ref(), "pattern") || is_field(parent.as_ref(), "name") => Some(Decl::Param),
+            ("identifier", "required_parameter") if is_field(parent.as_ref(), "pattern") || is_field(parent.as_ref(), "name") => {
+                Some(Decl::Param)
+            }
             ("identifier", "variable_declarator") if is_field(parent.as_ref(), "name") => Some(Decl::Local),
-            ("identifier", "assignment_expression") | ("identifier", "augmented_assignment") if is_field(parent.as_ref(), "left") => Some(Decl::Assign),
+            ("identifier", "assignment_expression") | ("identifier", "augmented_assignment") if is_field(parent.as_ref(), "left") => {
+                Some(Decl::Assign)
+            }
             ("identifier", "for_in_statement") if is_field(parent.as_ref(), "left") => Some(Decl::Local),
             ("identifier", "parameters") | ("identifier", "lambda_parameters") => Some(Decl::Param),
             ("identifier", "default_parameter") if is_field(parent.as_ref(), "name") => Some(Decl::Param),
@@ -186,10 +192,12 @@ fn walk(node: &TsNode, bytes: &[u8], start: usize, end: usize, out: &mut Syms) {
             // level one is a first binding (Assign), which Syms keeps only if
             // the name is fresh.
             ("identifier", "assignment") | ("identifier", "augmented_assignment") if is_field(parent.as_ref(), "left") => {
-                Some(in_class_body(node).then_some(Decl::Field).unwrap_or(Decl::Assign))
+                Some(if in_class_body(node) { Decl::Field } else { Decl::Assign })
             }
             ("identifier", "for_in_statement") | ("identifier", "for_in_clause") if is_field(parent.as_ref(), "left") => Some(Decl::Local),
-            ("identifier", "parameter_declaration") | ("identifier", "variadic_parameter_declaration") if is_field(parent.as_ref(), "name") => {
+            ("identifier", "parameter_declaration") | ("identifier", "variadic_parameter_declaration")
+                if is_field(parent.as_ref(), "name") =>
+            {
                 Some(Decl::Param)
             }
             // Go. The left side of :=, = and for clauses is an expression_list,
@@ -198,12 +206,12 @@ fn walk(node: &TsNode, bytes: &[u8], start: usize, end: usize, out: &mut Syms) {
                 "short_var_declaration" | "for_clause" => Some(Decl::Local),
                 _ => Some(Decl::Assign),
             },
-            ("field_identifier", "field_declaration")
-                if is_field(parent.as_ref(), "name") || is_field(parent.as_ref(), "property") =>
-            {
+            ("field_identifier", "field_declaration") if is_field(parent.as_ref(), "name") || is_field(parent.as_ref(), "property") => {
                 Some(Decl::Field)
             }
-            ("property_identifier", "property_signature") | ("property_identifier", "field_definition") | ("property_identifier", "public_field_definition")
+            ("property_identifier", "property_signature")
+            | ("property_identifier", "field_definition")
+            | ("property_identifier", "public_field_definition")
                 if is_field(parent.as_ref(), "name") || is_field(parent.as_ref(), "property") =>
             {
                 Some(Decl::Field)
@@ -218,13 +226,55 @@ fn walk(node: &TsNode, bytes: &[u8], start: usize, end: usize, out: &mut Syms) {
         // decorator or definition-name position. Field reads (`self.x`,
         // `obj.prop`) still count as uses of the field name.
         let excluded = match pk {
-            "function_item" | "function_declaration" | "function_definition" | "method_definition" | "class_item" | "class_declaration"
-            | "class_definition" | "abstract_class_declaration" | "struct_item" | "enum_item" | "trait_item" | "impl_item" | "interface_declaration"
-            | "type_spec" | "type_declaration" | "mod_item" | "proc_macro_item" if is_field(parent.as_ref(), "name") => true,
-            "scoped_identifier" | "scoped_type_identifiers" | "type_identifier" | "primitive_type" | "generic_type" | "reference_type" | "array_type"
-            | "tuple_type" | "function_type" | "where_clause" | "dotted_name" | "alias" | "import_spec" | "import_clause" | "named_imports"
-            | "import_specifier" | "namespace_import" | "decorator" | "qualified_type" | "type_annotation" | "required_parameter" | "optional_parameter"
-            | "parameter" | "variadic_parameter_declaration" | "default_parameter" | "label_name" | "labeled_statement" | "use_declaration" => true,
+            "function_item"
+            | "function_declaration"
+            | "function_definition"
+            | "method_definition"
+            | "class_item"
+            | "class_declaration"
+            | "class_definition"
+            | "abstract_class_declaration"
+            | "struct_item"
+            | "enum_item"
+            | "trait_item"
+            | "impl_item"
+            | "interface_declaration"
+            | "type_spec"
+            | "type_declaration"
+            | "mod_item"
+            | "proc_macro_item"
+                if is_field(parent.as_ref(), "name") =>
+            {
+                true
+            }
+            "scoped_identifier"
+            | "scoped_type_identifiers"
+            | "type_identifier"
+            | "primitive_type"
+            | "generic_type"
+            | "reference_type"
+            | "array_type"
+            | "tuple_type"
+            | "function_type"
+            | "where_clause"
+            | "dotted_name"
+            | "alias"
+            | "import_spec"
+            | "import_clause"
+            | "named_imports"
+            | "import_specifier"
+            | "namespace_import"
+            | "decorator"
+            | "qualified_type"
+            | "type_annotation"
+            | "required_parameter"
+            | "optional_parameter"
+            | "parameter"
+            | "variadic_parameter_declaration"
+            | "default_parameter"
+            | "label_name"
+            | "labeled_statement"
+            | "use_declaration" => true,
             // Type positions in TS and Go (a struct field's type column).
             "field_declaration" | "property_signature" if is_field(parent.as_ref(), "type") => true,
             _ => false,
@@ -283,8 +333,7 @@ fn push(out: &mut Vec<SymbolInner>, id: i64, si: &SymbolInner) {
 pub const MAX_IDS: usize = 200;
 
 type CacheKey = (String, &'static str, u32, u32);
-static INNER_CACHE: std::sync::LazyLock<std::sync::Mutex<Cache>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(Cache::new()));
+static INNER_CACHE: std::sync::LazyLock<std::sync::Mutex<Cache>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(Cache::new()));
 
 struct Cache {
     map: HashMap<CacheKey, SymbolInner>,
@@ -399,4 +448,3 @@ mod tests {
         assert_eq!(s.locals[0].uses, vec![3]);
     }
 }
-

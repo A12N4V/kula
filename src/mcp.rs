@@ -205,11 +205,8 @@ fn call(repo: &Repo, name: &str, a: &Value) -> Result<Value> {
         "flows" => json!(graph::flows(&st()?, int_arg("limit", 10))?),
         "flowmap" | "kula_flows" => json!(graph::flowmap(&st()?, int_arg("limit", 60))?),
         "kula_inner" => {
-            let ids: Vec<i64> = a
-                .get("ids")
-                .and_then(|v| v.as_array())
-                .map(|xs| xs.iter().filter_map(|x| x.as_i64()).collect())
-                .unwrap_or_default();
+            let ids: Vec<i64> =
+                a.get("ids").and_then(|v| v.as_array()).map(|xs| xs.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
             json!(graph::inner::inner(&st()?, &ids)?)
         }
         "kula_fence_explain" => {

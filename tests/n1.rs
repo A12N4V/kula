@@ -79,7 +79,8 @@ fn mcp_call_inner(dir: &Path, ids: &[i64]) -> Value {
         .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("bad mcp line {l:?}: {e}")))
         .collect();
     let reply = replies.iter().find(|r| r.get("id") == Some(&json!(2))).expect("no reply for tools/call");
-    serde_json::from_str(reply.pointer("/result/content/0/text").and_then(|v| v.as_str()).expect("text content")).expect("kula_inner payload")
+    serde_json::from_str(reply.pointer("/result/content/0/text").and_then(|v| v.as_str()).expect("text content"))
+        .expect("kula_inner payload")
 }
 
 /// Start `kula view` over a fresh fixture, wait for the port, run `f` with
@@ -167,13 +168,7 @@ fn two_hundred_ids_warm_under_150ms() {
 fn over_200_ids_is_refused() {
     with_view(&|port, _dir| {
         let graph = http_get_json(port, "/api/graph", "n1-test-token").expect("no /api/graph reply");
-        let ids: Vec<i64> = graph["nodes"]
-            .as_array()
-            .expect("nodes")
-            .iter()
-            .filter_map(|n| n["id"].as_i64())
-            .take(201)
-            .collect();
+        let ids: Vec<i64> = graph["nodes"].as_array().expect("nodes").iter().filter_map(|n| n["id"].as_i64()).take(201).collect();
         let q = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
         let r = http_get_json(port, &format!("/api/map/inner?ids={q}"), "n1-test-token");
         // A refusal may come back as a non-JSON error body; either way it must

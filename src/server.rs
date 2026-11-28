@@ -322,10 +322,7 @@ async fn flowmap(State(s): State<AppState>, Query(q): Query<HashMap<String, Stri
 /// (comma separated, at most 200). Classes give fields, functions give
 /// params and locals with the lines each local is used on.
 async fn map_inner(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
-    let ids: Vec<i64> = q
-        .get("ids")
-        .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
-        .unwrap_or_default();
+    let ids: Vec<i64> = q.get("ids").map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
     blocking(move || Ok(json!(graph::inner::inner(&Store::open(&s.repo)?, &ids)?))).await
 }
 
