@@ -1,41 +1,138 @@
-// Variant A · Metro. A transit map of the program: each flow a coloured
-// octilinear line through its stations, shared stations interchange rings,
-// domains soft-tinted districts behind the lines.
+// Variant B · Metro, free floating. Stations are symbols, never files: each
+// function or method on a flow is a station; classes and interfaces are
+// transparent rooms around their stations; domains are faint hulls behind
+// everything. No district grid – positions come from a deterministic force
+// layout (layout.ts), dragged stations pin and reset clears pins.
 //
 // Semantic zoom (detail changes, the map never does):
-//   scale < 0.45  – districts only, sized with flow counts
-//   0.45 – 1.1    – lines and interchanges, flow labels
-//   > 1.1         – station names, branch and loop marks, layer dots
-// Layout comes from layout.ts, cached per model; draw only reads it.
+//   scale < 0.75  – far: rooms as labelled panes, interchange names, hulls
+//   0.75 – 1.6    – middle: every station named, branch and loop marks
+//   > 1.6         – near: function stations open into rooms with variables
+//
+// The shell owns the canvas, pan, zoom, hover and inspector. This variant
+// adds: capture-phase drag (a drag that starts on a station, room or variable
+// moves the item and pins it – the shell never sees the gesture), a Reset
+// layout button and the Districts toggle, injected into the map stage because
+// the header is shell-owned, and a variable peek panel (inspector + code
+// excerpt at the variable's line).
 
 import type { Variant, MapPick, VariantView, DrawOverlays } from "../Map";
 import type { MapModel } from "../model";
+import { api } from "../../../api";
+import type { InnerSymbol } from "../../../api";
 import { hashSeed, roundRect, withAlpha } from "../layout-common";
-import { metroLayout, type MetroLayout } from "./layout";
+import { metroLayout, applyInner, fnRoomOf, WORLD, type MetroLayout } from "./layout";
 
 // Canvas twin of the map palette: canvas 2D cannot read var() colours, so the
 // hues are hardcoded here. Keep in sync by hand with layout-common.ts
 // (FLOW_COLORS :8, LAYER_COLORS :15) and tokens.css :64-69, where the light
 // mode overrides live – a palette change there must be mirrored here.
 const FLOW_HEX = ["#ff6a14", "#00d2dc", "#1fd66a", "#ffc414", "#a45bff", "#2e8bff", "#ff3d8e", "#ff463a"];
-// LAYER_HEX shares its hues with FLOW_HEX on purpose: one palette, two roles.
-const LAYER_HEX: Record<string, string> = {
-  entry: "#ff6a14", handler: "#00d2dc", logic: "#1fd66a", data: "#ffc414", io: "#2e8bff", test: "#a45bff",
-};
 const FONT_UI = "13px 'Jost Variable', sans-serif";
 const FONT_MONO = "11px 'JetBrains Mono Variable', monospace";
 
-const Z_DISTRICT = 0.45; // below: districts only
-const Z_DETAIL = 1.1; // above: station names and marks
+const Z_FAR = 0.75;      // below: hulls + interchange names only
+const Z_NEAR = 1.6;      // above: function rooms open with variables
+const PIN_KEY = "kula.map.pins";
+const MIN_FONT = 11;
 
-const layoutCache = new WeakMap<MapModel, MetroLayout>();
-function layoutFor(model: MapModel): MetroLayout {
-  let l = layoutCache.get(model);
+const layoutCache = new WeakMap<MapModel, Map<string, MetroLayout>>();
+function layoutFor(model: MapModel, pins: Record<string, { x: number; y: number }> = forModel(model).pins): MetroLayout {
+  let m = layoutCache.get(model);
+  if (!m) { m = new Map(); layoutCache.set(model, m); }
+  const key = Object.keys(pins).sort().map((k) => `${k}:${pins[k].x},${pins[k].y}`).join("|");
+  let l = m.get(key);
   if (!l) {
-    l = metroLayout(model, { w: 1600, h: 1000 });
-    layoutCache.set(model, l);
+    l = metroLayout(model, WORLD, pins);
+    m.set(key, l);
   }
   return l;
+}
+
+// – pins: localStorage kula.map.pins, keyed by repo and station id
+let repoName: string | null = null;
+/** Live instances – the repo name arrives async, pins are re-read for them then. */
+const live = new Set<MetroInstance>();
+api.repo().then((r) => {
+  repoName = (r as unknown as { name?: string }).name ?? location.host;
+  for (const i of live) {
+    const np = readPins();
+    if (JSON.stringify(np) !== JSON.stringify(i.pins)) { i.pins = np; relayout(i, true); }
+  }
+}).catch(() => { repoName = location.host; });
+const repoKey = () => repoName ?? location.host;
+type Pin = { x: number; y: number };
+type PinStore = Record<string, Record<string, Pin>>;
+function readPins(): Record<string, Pin> {
+  try {
+    const all = JSON.parse(localStorage.getItem(PIN_KEY) ?? "{}") as PinStore;
+    return all[repoKey()] ?? {};
+  } catch { return {}; }
+}
+function writePin(id: string, p: Pin | null) {
+  let all: PinStore = {};
+  try { all = JSON.parse(localStorage.getItem(PIN_KEY) ?? "{}") as PinStore; } catch { /* fresh */ }
+  const repo = repoKey();
+  if (p) (all[repo] ?? (all[repo] = {}))[id] = p;
+  else delete (all[repo] ?? (all[repo] = {}))[id];
+  localStorage.setItem(PIN_KEY, JSON.stringify(all));
+}
+function clearPins() {
+  const all: PinStore = {};
+  try { Object.assign(all, JSON.parse(localStorage.getItem(PIN_KEY) ?? "{}")); } catch { /* fresh */ }
+  delete all[repoKey()];
+  localStorage.setItem(PIN_KEY, JSON.stringify(all));
+}
+
+// – module state: one metro instance per model, carries view + injected UI
+interface MetroInstance {
+  model: MapModel;
+  view: VariantView | null;
+  pins: Record<string, Pin>;
+  inner: Map<number, InnerSymbol>;
+  innerLoaded: boolean;
+  showDistricts: boolean;
+  canvas: HTMLCanvasElement | null;
+  labels: { id: string; x: number; y: number; w: number; h: number }[];
+  /** Function rooms open at the last draw, for hit tests. */
+  openRooms: Map<string, { x: number; y: number; w: number; h: number }>;
+  drag: { id: string; room: number | null; dotOff: { x: number; y: number }[] } | null;
+  peek: { x: number; y: number; name: string; line: number; uses: number[]; path: string } | null;
+  hoverVar: { x: number; y: number; name: string; line: number; uses: number[] } | null;
+  lastPick: MapPick | null;
+  lastPaintMs: number[];
+}
+let inst: MetroInstance | null = null;
+const instances = new WeakMap<MapModel, MetroInstance>();
+function forModel(model: MapModel): MetroInstance {
+  let i = instances.get(model);
+  if (!i) {
+    i = { model, view: null, pins: readPins(), inner: new Map(), innerLoaded: false, showDistricts: true, canvas: null, labels: [], openRooms: new Map(), drag: null, peek: null, hoverVar: null, lastPick: null, lastPaintMs: [] };
+    instances.set(model, i);
+    live.add(i);
+  }
+  return i;
+}
+
+// – inner data: variables of function containers, loaded once, chunked
+const innerCache = new WeakMap<MapModel, Promise<Map<number, InnerSymbol>>>();
+function innerFor(model: MapModel): Promise<Map<number, InnerSymbol>> {
+  let p = innerCache.get(model);
+  if (!p) {
+    const ids = model.containers.filter((c) => c.kind !== "function" ? false : true).map((c) => c.id);
+    p = (async () => {
+      const out = new Map<number, InnerSymbol>();
+      for (let i = 0; i < ids.length; i += 200) {
+        try {
+          const r = await api.mapInner(ids.slice(i, i + 200));
+          for (const s2 of r.symbols) out.set(s2.id, s2);
+        } catch { /* inner is best effort */ }
+      }
+      return out;
+    })();
+    innerCache.set(model, p);
+  }
+  return p;
 }
 
 /** Polyline hit: squared distance from p to every leg. */
@@ -53,17 +150,36 @@ function distToPoly(p: { x: number; y: number }, poly: { x: number; y: number }[
   return best;
 }
 
+/** Smooth open curve through pts as bezier segments (Catmull-Rom style). */
+function strokeCurve(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], off: number) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[Math.min(n - 1, i + 1)], p3 = pts[Math.min(n - 1, i + 2)];
+    if (i === 0) ctx.moveTo(p1.x + off, p1.y);
+    else {
+      const c1x = p0.x + (p2.x - p0.x) / 6 + off, c1y = p0.y + (p2.y - p0.y) / 6;
+      const c2x = p2.x - (p3.x - p1.x) / 6 + off, c2y = p2.y - (p3.y - p1.y) / 6;
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2.x + off, p2.y);
+    }
+  }
+  ctx.stroke();
+}
+
 /**
- * Label collision avoidance: candidates sorted by degree desc then id, drawn
- * top-left to bottom-right; a label that would overlap an already placed one
- * is dropped, so the busiest stations always keep their names.
+ * Label collision avoidance, greedy by degree: the busiest stations keep
+ * their names; anything that would overlap an already placed label drops.
+ * Boxes are in world units (drawn text is 11px on screen, so the world box
+ * shrinks as you zoom in).
  */
-function placeLabels(cands: { id: string; x: number; y: number; degree: number; text: string }[]): Set<string> {
+function placeLabels(cands: { id: string; x: number; y: number; degree: number; text: string; interchange: boolean }[]): Set<string> {
   const placed: { x0: number; y0: number; x1: number; y1: number }[] = [];
   const keep = new Set<string>();
-  for (const c of [...cands].sort((a, b) => b.degree - a.degree || Number(a.id.slice(1)) - Number(b.id.slice(1)))) {
+  for (const c of [...cands].sort((a, b) => (b.interchange ? 1 : 0) - (a.interchange ? 1 : 0) || b.degree - a.degree || Number(a.id.slice(1)) - Number(b.id.slice(1)))) {
     const w = c.text.length * 6.2 + 12;
-    const box = { x0: c.x + 8, y0: c.y - 8, x1: c.x + 8 + w, y1: c.y + 6 };
+    // reserved box must contain the drawn rect (drawn at x + r + 6, r 4..10, y - 4..y + 12)
+    const box = { x0: c.x + 10, y0: c.y - 4, x1: c.x + 16 + w, y1: c.y + 12 };
     if (placed.some((r) => !(box.x1 < r.x0 || box.x0 > r.x1 || box.y1 < r.y0 || box.y0 > r.y1))) continue;
     placed.push(box);
     keep.add(c.id);
@@ -71,230 +187,545 @@ function placeLabels(cands: { id: string; x: number; y: number; degree: number; 
   return keep;
 }
 
-function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: VariantView, overlays: DrawOverlays, sel: MapPick | null) {
-  const lay = layoutFor(model);
+function paintMs(i: MetroInstance, ms: number) {
+  i.lastPaintMs.push(ms);
+  if (i.lastPaintMs.length > 30) i.lastPaintMs.shift();
+}
+
+function drawMetro(ctx: CanvasRenderingContext2D, model: MapModel, view: VariantView, _overlays: DrawOverlays, sel: MapPick | null) {
+  const t0 = performance.now();
+  const i = forModel(model);
+  i.view = view;
+  i.canvas = ctx.canvas;
+  i.lastPick = sel;
+  const lay = layoutFor(model, i.pins);
   const px = view.scale * (devicePixelRatio || 1);
   const text = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#f0ebe3";
   const line2 = getComputedStyle(document.documentElement).getPropertyValue("--line-2").trim() || "#332d28";
   const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#050505";
-  const accent = getComputedStyle(document.documentElement).getPropertyValue("--map-orange").trim() || "#ff6a14";
+  const warm = getComputedStyle(document.documentElement).getPropertyValue("--map-orange").trim() || "#ff6a14";
   ctx.save();
   ctx.setTransform(px, 0, 0, px, view.ox * (devicePixelRatio || 1), view.oy * (devicePixelRatio || 1));
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, lay.world.w, lay.world.h);
 
-  // visible world rect, for culling
   const vx0 = -view.ox / view.scale, vy0 = -view.oy / view.scale;
   const vx1 = vx0 + view.w / view.scale, vy1 = vy0 + view.h / view.scale;
-  const vis = (x: number, y: number, m = 60) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
+  const vis = (x: number, y: number, m2 = 80) => x > vx0 - m2 && x < vx1 + m2 && y > vy0 - m2 && y < vy1 + m2;
+  const fontWorld = MIN_FONT / view.scale;
 
-  // districts: soft tints, one hue per domain, stable by hash of the label
-  const tintOf = (id: number) => {
-    const idx = model.domains.findIndex((d) => d.id === id);
-    return FLOW_HEX[((hashSeed(String(id)) + idx) % FLOW_HEX.length + FLOW_HEX.length) % FLOW_HEX.length];
-  };
-  for (const d of lay.domains) {
-    if (d.x > vx1 || d.x + d.w < vx0 || d.y > vy1 || d.y + d.h < vy0) continue;
-    ctx.fillStyle = withAlpha(tintOf(d.id), 0.08);
-    roundRect(ctx, d.x, d.y, d.w, d.h, 8);
-    ctx.fill();
-    ctx.strokeStyle = line2;
-    ctx.lineWidth = 1;
-    roundRect(ctx, d.x, d.y, d.w, d.h, 8);
-    ctx.stroke();
-    ctx.fillStyle = text;
-    ctx.font = FONT_UI;
-    ctx.fillText(`${d.label} · ${d.flows}`, d.x + 10, d.y + 18);
-  }
-
-  const flowIdx = new Map(model.flows.map((f, i) => [f.id, i] as [string, number]));
-  if (view.scale >= Z_DISTRICT) {
-    // lines
-    for (const f of lay.flows) {
-      if (f.poly.length < 2) continue;
-      if (!f.poly.some((p) => vis(p.x, p.y, 120))) continue;
-      const selected = sel?.kind === "flow" && sel.id === f.id;
-      ctx.strokeStyle = selected ? accent : withAlpha(FLOW_HEX[(flowIdx.get(f.id) ?? 0) % FLOW_HEX.length], 0.85);
-      ctx.lineWidth = selected ? 5 : 3;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
+  // – domain hulls, faint behind everything, toggle Districts
+  if (i.showDistricts) {
+    for (const h of lay.hulls) {
+      if (h.pts.length < 3) continue;
+      let hx0 = Infinity, hy0 = Infinity, hx1 = -Infinity, hy1 = -Infinity;
+      for (const p of h.pts) { hx0 = Math.min(hx0, p.x); hy0 = Math.min(hy0, p.y); hx1 = Math.max(hx1, p.x); hy1 = Math.max(hy1, p.y); }
+      if (hx1 < vx0 || hx0 > vx1 || hy1 < vy0 || hy0 > vy1) continue;
+      const hex = FLOW_HEX[hashSeed(h.label) % FLOW_HEX.length];
       ctx.beginPath();
-      ctx.moveTo(f.poly[0].x, f.poly[0].y);
-      for (const p of f.poly.slice(1)) ctx.lineTo(p.x, p.y);
+      ctx.moveTo(h.pts[0].x, h.pts[0].y);
+      for (let k = 1; k < h.pts.length; k++) ctx.lineTo(h.pts[k].x, h.pts[k].y);
+      ctx.closePath();
+      ctx.fillStyle = withAlpha(hex, 0.05);
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(hex, 0.35);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 4]);
       ctx.stroke();
-      // flow label at mid zoom, at the line's first interchange or start
-      if (view.scale >= Z_DISTRICT && view.scale < Z_DETAIL) {
-        const st = model.flows.find((x) => x.id === f.id);
-        if (st && vis(f.poly[0].x, f.poly[0].y)) {
-          ctx.fillStyle = text;
-          ctx.font = FONT_UI;
-          ctx.fillText(st.label, f.poly[0].x + 8, f.poly[0].y - 6);
-        }
+      ctx.setLineDash([]);
+      if (view.scale < Z_FAR * 1.4) {
+        ctx.fillStyle = withAlpha(hex, 0.75);
+        ctx.font = `${fontWorld}px 'Jost Variable', sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillText(`${h.label} · ${h.flows}`, h.cx, h.cy);
+        ctx.textAlign = "left";
       }
     }
   }
 
-  // stations
-  const labels = view.scale >= Z_DETAIL
-    ? placeLabels(lay.stations.filter((s) => vis(s.x, s.y)).map((s) => ({ id: s.id, x: s.x, y: s.y, degree: s.degree, text: s.name })))
-    : new Set<string>();
-  for (const s of lay.stations) {
-    if (!vis(s.x, s.y)) continue;
-    const interchange = s.degree >= 2;
-    if (view.scale < Z_DISTRICT && !interchange) continue;
-    const r = interchange ? 6 + Math.min(4, s.degree - 1) : 4;
-    if (interchange) {
+  // – rooms: transparent panes with a title tab, under the lines
+  for (const r of lay.rooms) {
+    if (r.x + r.w < vx0 || r.x > vx1 || r.y + r.h < vy0 || r.y > vy1) continue;
+    ctx.fillStyle = withAlpha("#f4e8d8", 0.04);
+    roundRect(ctx, r.x, r.y, r.w, r.h, 6);
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(warm, 0.55);
+    ctx.lineWidth = 1;
+    roundRect(ctx, r.x, r.y, r.w, r.h, 6);
+    ctx.stroke();
+    // tab with the title, top-left
+    const tw = Math.max(r.label.length * 5.6 + 10, 40);
+    ctx.fillStyle = withAlpha(warm, 0.16);
+    roundRect(ctx, r.x, r.y, tw, 16, 6);
+    ctx.fill();
+    if (16 >= fontWorld) {
+      ctx.fillStyle = text;
+      ctx.font = FONT_MONO;
+      ctx.fillText(r.label, r.x + 5, r.y + 11);
+    }
+    // members not on any flow: hollow dim dots so the room shows the whole class
+    for (const d of r.dots) {
+      if (d.onFlow || !vis(d.x, d.y, 20)) continue;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = bg;
+      ctx.arc(d.x, d.y, 3.5, 0, Math.PI * 2);
+      ctx.strokeStyle = withAlpha(text, 0.4);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // – flow curves: 3 px, round joins, parallel legs offset side by side
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const f of lay.flows) {
+    if (f.pts.length < 2) continue;
+    const hex = FLOW_HEX[f.color % FLOW_HEX.length];
+    ctx.strokeStyle = withAlpha(hex, 0.85);
+    ctx.lineWidth = 3;
+    strokeCurve(ctx, f.pts, f.offset);
+  }
+  ctx.lineWidth = 1;
+
+  // – branch and loop marks at the steps that sit in such a block (middle+)
+  if (view.scale >= Z_FAR) {
+    ctx.font = `${fontWorld * 1.2}px 'JetBrains Mono Variable', monospace`;
+    ctx.fillStyle = withAlpha(text, 0.7);
+    for (const f of lay.flows) {
+      for (const mk of f.marks) {
+        if (!vis(mk.x, mk.y, 10)) continue;
+        ctx.fillText(mk.kind === "loop" ? "⟲" : "⑂", mk.x - 14, mk.y - 8);
+      }
+    }
+  }
+
+  // – near zoom: function stations open into rooms with their variables
+  const open = view.scale > Z_NEAR;
+  const opened = new Map<string, { x: number; y: number; w: number; h: number }>();
+  if (open) {
+    const inner = i.inner;
+    for (const st of lay.stations) {
+      const cid = st.container;
+      if (cid == null) continue;
+      const c = model.containers.find((c2) => c2.id === cid);
+      if (!c || c.kind !== "function" || !inner.get(cid)) continue;
+      const fr = fnRoomOf(st);
+      if (st.x + fr.w < vx0 || st.x - fr.w > vx1 || st.y + fr.h < vy0 || st.y - fr.h > vy1) continue;
+      opened.set(st.id, fr);
+      ctx.fillStyle = withAlpha("#f4e8d8", 0.05);
+      roundRect(ctx, fr.x, fr.y, fr.w, fr.h, 6);
       ctx.fill();
-      ctx.strokeStyle = text;
+      ctx.strokeStyle = withAlpha(warm, 0.5);
+      ctx.lineWidth = 1;
+      roundRect(ctx, fr.x, fr.y, fr.w, fr.h, 6);
+      ctx.stroke();
+      ctx.fillStyle = withAlpha(text, 0.75);
+      ctx.font = FONT_MONO;
+      ctx.fillText(st.name, fr.x + 6, fr.y + 12);
+      // the thin inner line locals sit along
+      ctx.strokeStyle = withAlpha(line2, 0.8);
+      ctx.beginPath();
+      ctx.moveTo(fr.x + fr.w * 0.55, fr.y + 18);
+      ctx.lineTo(fr.x + fr.w * 0.55, fr.y + fr.h - 6);
+      ctx.stroke();
+    }
+    for (const v of lay.vars) {
+      if (!vis(v.x, v.y, 10)) continue;
+      const parent = [...opened.values()].find((r2) => v.x > r2.x && v.x < r2.x + r2.w && v.y > r2.y && v.y < r2.y + r2.h);
+      if (!parent) continue;
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, v.kind === "param" ? 3.2 : 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = v.kind === "param" ? warm : withAlpha(text, 0.8);
+      ctx.fill();
+      if (view.scale > Z_NEAR * 1.3) {
+        ctx.fillStyle = withAlpha(text, 0.7);
+        ctx.font = FONT_MONO;
+        ctx.fillText(`${v.kind === "param" ? "·" : ""}${v.name}`, v.x + 5, v.y + 3);
+      }
+    }
+  }
+
+  i.openRooms = opened;
+
+  // – stations: dots; interchanges are rings sized by degree, labelled first
+  const stById = new Map(lay.stations.map((s2) => [s2.id, s2]));
+  const flowColor = new Map(lay.flows.map((f2, k) => [f2.id, FLOW_HEX[k % FLOW_HEX.length]]));
+  const colorIndexOf = (fid: string) => FLOW_HEX.indexOf(flowColor.get(fid) ?? FLOW_HEX[0]);
+  const cands = lay.stations
+    .filter((s2) => vis(s2.x, s2.y, 20) && s2.name.length * fontWorld * 0.62 + 20 < 400)
+    .map((s2) => ({ id: s2.id, x: s2.x, y: s2.y, degree: s2.degree, text: s2.name, interchange: s2.flows.length >= 2 }));
+  const labels = placeLabels(view.scale < Z_FAR ? cands.filter((c) => c.interchange) : view.scale < Z_NEAR ? cands : cands.filter((c) => !opened.has(c.id)));
+  i.labels = [];
+  for (const s2 of lay.stations) {
+    if (!vis(s2.x, s2.y, 20)) continue;
+    const inter = s2.flows.length >= 2;
+    const r = inter ? 6 + Math.min(4, s2.degree) : 4;
+    const hex = FLOW_HEX[(stById.get(s2.id)?.flows[0] ? colorIndexOf(stById.get(s2.id)!.flows[0]) : 0) % FLOW_HEX.length];
+    ctx.beginPath();
+    ctx.arc(s2.x, s2.y, r, 0, Math.PI * 2);
+    if (inter) {
+      ctx.fillStyle = withAlpha(hex, 0.35);
+      ctx.fill();
+      ctx.strokeStyle = hex;
       ctx.lineWidth = 2.5;
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(s2.x, s2.y, Math.max(1.5, r - 3.5), 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
     } else {
-      const st = model.stations.find((x) => x.id === s.id);
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = st ? (LAYER_HEX[st.layer] ?? "#1fd66a") : "#1fd66a";
+      ctx.fillStyle = withAlpha(hex, 0.95);
       ctx.fill();
-      ctx.strokeStyle = bg;
+    }
+    if (sel && sel.kind === "station" && sel.id === s2.id) {
+      ctx.strokeStyle = text;
       ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(s2.x, s2.y, r + 4, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // overlays: fence ring, live halo, churn tick, owner dot
-    if (overlays.show.fences && overlays.fences[s.id]) {
-      ctx.strokeStyle = "#ffc414";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r + 6.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    if (overlays.show.live && overlays.live[s.id]) {
-      ctx.strokeStyle = withAlpha("#ff6a14", Math.min(1, 0.25 + overlays.live[s.id]));
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r + 5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    if (overlays.show.churn && overlays.churn[s.id]) {
-      ctx.fillStyle = "#ff463a";
-      ctx.fillRect(s.x - 2, s.y - r - 10, 4, 4);
-    }
-    if (overlays.show.owners && overlays.owners[s.id]) {
-      ctx.fillStyle = "#2e8bff";
-      ctx.beginPath();
-      ctx.arc(s.x + r + 7, s.y - r - 2, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (sel?.kind === "station" && sel.id === s.id) {
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r + 9, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    // branch and loop marks at detail zoom
-    if (view.scale >= Z_DETAIL && s.branch) {
+    if (labels.has(s2.id) && s2.name.length * fontWorld * 0.62 + 20 < 260) {
       ctx.fillStyle = text;
       ctx.font = FONT_MONO;
-      ctx.fillText(s.branch === "loop" ? "⟲" : "⑂", s.x - r - 12, s.y + 4);
-    }
-    if (labels.has(s.id)) {
-      ctx.fillStyle = text;
-      ctx.font = FONT_MONO;
-      ctx.fillText(s.name, s.x + r + 8, s.y + 4);
+      ctx.fillText(s2.name, s2.x + r + 6, s2.y + 4);
+      i.labels.push({ id: s2.id, x: s2.x + r + 6, y: s2.y - 4, w: s2.name.length * 6.2 + 12, h: 16 });
     }
   }
   ctx.restore();
+  paintMs(i, performance.now() - t0);
 }
 
-function hitMetro(x: number, y: number, view: VariantView, model: MapModel | null): MapPick | null {
-  if (!model) return null;
-  const lay = layoutFor(model);
+// – hit: stations and open variables and rooms; flows then domains behind
+function hitMetro(i: MetroInstance, x: number, y: number, view: VariantView): MapPick | null {
+  const lay = layoutFor(i.model, i.pins);
   const wx = (x - view.ox) / view.scale;
   const wy = (y - view.oy) / view.scale;
+  // variables first when open: only those inside rooms the last draw opened
+  if (view.scale > Z_NEAR) {
+    const open = i.openRooms;
+    for (const v of lay.vars) {
+      if (Math.hypot(v.x - wx, v.y - wy) < 8 && [...open.values()].some((r) => v.x > r.x && v.x < r.x + r.w && v.y > r.y && v.y < r.y + r.h)) {
+        return { kind: "station", id: `var:${v.id}` };
+      }
+    }
+  }
   let best: { d: number; pick: MapPick } | null = null;
-  for (const s of lay.stations) {
-    const d = Math.hypot(s.x - wx, s.y - wy);
-    if (d < 12 && (!best || d < best.d)) best = { d, pick: { kind: "station", id: s.id } };
+  for (const s2 of lay.stations) {
+    const r = s2.flows.length >= 2 ? 10 + Math.min(4, s2.degree) : 8;
+    const d = Math.hypot(s2.x - wx, s2.y - wy);
+    if (d < r && (!best || d < best.d)) best = { d, pick: { kind: "station", id: s2.id } };
   }
   if (best) return best.pick;
-  for (const f of lay.flows) {
-    if (f.poly.length < 2) continue;
-    if (distToPoly({ x: wx, y: wy }, f.poly) < 6) return { kind: "flow", id: f.id };
+  // rooms behind stations: a room hit is its own pick so it can be dragged
+  for (const r of lay.rooms) {
+    if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+      return { kind: "room", id: String(r.id) } as unknown as MapPick;
+    }
   }
-  for (const d of lay.domains) {
-    if (wx >= d.x && wx <= d.x + d.w && wy >= d.y && wy <= d.y + d.h) return { kind: "domain", id: String(d.id) };
+  for (const f of lay.flows) {
+    if (f.pts.length < 2) continue;
+    if (distToPoly({ x: wx, y: wy }, f.pts) < 6) return { kind: "flow", id: f.id };
+  }
+  for (const h of lay.hulls) {
+    if (h.pts.length < 3) continue;
+    let inside = false;
+    for (let a = 0, b = h.pts.length - 1; a < h.pts.length; b = a++) {
+      const p = h.pts[a], q = h.pts[b];
+      if (p.y > wy !== q.y > wy && wx < ((q.x - p.x) * (wy - p.y)) / (q.y - p.y) + p.x) inside = !inside;
+    }
+    if (inside) return { kind: "domain", id: String(h.id) };
   }
   return null;
 }
 
-function fitMetro(pick: MapPick, view: VariantView, set: (v: VariantView) => void, model: MapModel | null) {
-  if (!model) return;
-  const lay = layoutFor(model);
+// – fit: whole world, a domain, a flow, or close on a station
+function fitMetro(i: MetroInstance, pick: MapPick, view: VariantView, set: (v: VariantView) => void) {
+  const lay = layoutFor(i.model, i.pins);
   if (pick.kind === "domain") {
-    const d = lay.domains.find((x) => String(x.id) === pick.id);
-    if (!d) return;
-    const s = Math.min(view.w / (d.w + 80), view.h / (d.h + 80));
-    set({ w: view.w, h: view.h, scale: s, ox: view.w / 2 - (d.x + d.w / 2) * s, oy: view.h / 2 - (d.y + d.h / 2) * s });
+    const h = lay.hulls.find((x) => String(x.id) === pick.id);
+    if (!h || !h.pts.length) return;
+    const xs = h.pts.map((p) => p.x), ys = h.pts.map((p) => p.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const s2 = Math.max(0.2, Math.min(2.5, Math.min(view.w / (x1 - x0 + 120), view.h / (y1 - y0 + 120))));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    set({ w: view.w, h: view.h, scale: s2, ox: view.w / 2 - cx * s2, oy: view.h / 2 - cy * s2 });
     return;
   }
   if (pick.kind === "flow") {
     const f = lay.flows.find((x) => x.id === pick.id);
-    if (!f || f.poly.length < 2) return;
-    const xs = f.poly.map((p) => p.x), ys = f.poly.map((p) => p.y);
+    if (!f || f.pts.length < 2) return;
+    const xs = f.pts.map((p) => p.x), ys = f.pts.map((p) => p.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const s = Math.max(0.2, Math.min(2.5, Math.min(view.w / (x1 - x0 + 120), view.h / (y1 - y0 + 120))));
-    set({ w: view.w, h: view.h, scale: s, ox: view.w / 2 - cx * s, oy: view.h / 2 - cy * s });
+    const s2 = Math.max(0.2, Math.min(2.5, Math.min(view.w / (x1 - x0 + 120), view.h / (y1 - y0 + 120))));
+    set({ w: view.w, h: view.h, scale: s2, ox: view.w / 2 - cx * s2, oy: view.h / 2 - cy * s2 });
     return;
   }
   const st = lay.stations.find((x) => x.id === pick.id);
   if (!st) return;
-  const s = 2.2;
-  set({ w: view.w, h: view.h, scale: s, ox: view.w / 2 - st.x * s, oy: view.h / 2 - st.y * s });
+  const s2 = 2.2; // close zoom: function rooms are open above 1.6
+  set({ w: view.w, h: view.h, scale: s2, ox: view.w / 2 - st.x * s2, oy: view.h / 2 - st.y * s2 });
 }
 
-/** Pure view fit for tests: the view fitMetro would set for pick, or null. */
-function fitView(pick: MapPick, model: MapModel | null, view: VariantView): VariantView | null {
-  let out: VariantView | null = null;
-  fitMetro(pick, view, (v) => { out = v; }, model);
-  return out;
+// – drag + injected controls -----------------------------------------------
+function pointInView(i: MetroInstance, e: PointerEvent): VariantView | null {
+  const cv = i.canvas;
+  if (!cv || !i.view) return null;
+  const r = cv.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return null;
+  return i.view;
+}
+
+/** Pointer position in canvas-relative pixels – what hitMetro expects. */
+function canvasXY(i: MetroInstance, e: PointerEvent): { x: number; y: number } | null {
+  const cv = i.canvas;
+  if (!cv) return null;
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function onDownCapture(e: PointerEvent) {
+  const i = inst;
+  if (!i || !i.canvas) return;
+  const view = pointInView(i, e);
+  if (!view) return;
+  const pt = canvasXY(i, e);
+  if (!pt) return;
+  const hit = hitMetro(i, pt.x, pt.y, view);
+  if (!hit) return;
+  if (hit.kind === "flow" || hit.kind === "domain") return; // let the shell pan
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const lay = layoutFor(i.model, i.pins);
+  if (hit.kind === "station" && hit.id.startsWith("var:")) {
+    // variables are not draggable pins; the release shows the peek panel
+    i.drag = { id: hit.id, room: null, dotOff: [] };
+    return;
+  }
+  if (hit.kind === "station") {
+    const st = lay.stations.find((s2) => s2.id === hit.id);
+    if (!st) return;
+    i.drag = { id: hit.id, room: null, dotOff: [{ x: st.x - (pt.x - view.ox) / view.scale, y: st.y - (pt.y - view.oy) / view.scale }] };
+    return;
+  }
+  if ((hit as unknown as { kind: string }).kind === "room") {
+    const room = lay.rooms.find((r) => String(r.id) === hit.id);
+    if (!room) return;
+    const wx = (pt.x - view.ox) / view.scale, wy = (pt.y - view.oy) / view.scale;
+    i.drag = {
+      id: `room:${room.id}`, room: room.id,
+      dotOff: room.dots.map((d) => ({ x: d.x - wx, y: d.y - wy })),
+    };
+  }
+}
+function onMoveCapture(e: PointerEvent) {
+  const i = inst;
+  if (!i || !i.drag || !i.view) return;
+  const view = i.view;
+  const pt = canvasXY(i, e);
+  if (!pt) return;
+  const wx = (pt.x - view.ox) / view.scale, wy = (pt.y - view.oy) / view.scale;
+  const lay = layoutFor(i.model, i.pins);
+  if (i.drag.room != null) {
+    const room = lay.rooms.find((r) => r.id === i.drag!.room);
+    if (!room) return;
+    i.drag.dotOff.forEach((o, k) => {
+      const d = room.dots[k];
+      if (!d) return;
+      d.x = wx + o.x; d.y = wy + o.y;
+      if (d.stationId) {
+        const st = lay.stations.find((s2) => s2.id === d.stationId);
+        if (st) { st.x = d.x; st.y = d.y; writePin(st.id, { x: d.x, y: d.y }); i.pins[st.id] = { x: d.x, y: d.y }; }
+      }
+    });
+    relayout(i, false); // positions already moved on the cached layout
+  } else {
+    const st = lay.stations.find((s2) => s2.id === i.drag!.id);
+    const o = i.drag.dotOff[0];
+    if (!st || !o) return;
+    st.x = o.x + wx; st.y = o.y + wy;
+    writePin(st.id, { x: st.x, y: st.y });
+    i.pins[st.id] = { x: st.x, y: st.y };
+    relayout(i, false);
+  }
+}
+function onUpCapture() {
+  const i = inst;
+  if (!i) return;
+  const wasVar = i.drag?.id.startsWith("var:");
+  const drop = i.drag;
+  i.drag = null;
+  if (wasVar && drop) {
+    const view = i.view;
+    const lay = layoutFor(i.model, i.pins);
+    if (view) {
+      const v = varInfo(lay, drop.id);
+      if (v) showPeek(i, v);
+    }
+  } else {
+    // the gesture ended: rebuild once from the settled pins
+    i.pins = readPins();
+    relayout(i, true);
+  }
+}
+
+// repaint through the hook's own draw call; `clear` drops the cached layout,
+// so a full relayout with pins happens once per gesture, not per frame
+let relayoutQueued = false;
+function relayout(i: MetroInstance, clear: boolean) {
+  if (relayoutQueued) return;
+  relayoutQueued = true;
+  requestAnimationFrame(() => {
+    relayoutQueued = false;
+    if (!i.canvas || !i.view) return;
+    const ctx = i.canvas.getContext("2d");
+    if (!ctx) return;
+    if (clear) layoutCache.get(i.model)?.clear();
+    drawMetro(ctx, i.model, i.view, { fences: [], live: null, churn: null, owners: null, show: { fences: false, live: false, churn: false, owners: false } } as unknown as DrawOverlays, i.lastPick);
+  });
+}
+
+// injected controls: Districts toggle + Reset layout, inside the map stage
+function injectControls(i: MetroInstance) {
+  const stage = i.canvas?.closest(".map-pane")?.parentElement;
+  if (!stage || stage.querySelector("[data-me-controls]")) return;
+  const bar = document.createElement("div");
+  bar.setAttribute("data-me-controls", "");
+  bar.style.cssText = "position:absolute;left:12px;bottom:12px;display:flex;gap:8px;z-index:5";
+  const mkBtn = (label: string, id: string, on: boolean) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.dataset.meBtn = id;
+    b.style.cssText = `font:600 12px 'Jost Variable',sans-serif;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg-2, #141210);color:var(--text);opacity:${on ? 1 : 0.6};cursor:pointer`;
+    return b;
+  };
+  const districts = mkBtn("Districts", "districts", i.showDistricts);
+  districts.onclick = () => {
+    i.showDistricts = !i.showDistricts;
+    districts.style.opacity = i.showDistricts ? "1" : "0.6";
+    relayout(i, true);
+  };
+  const reset = mkBtn("Reset layout", "reset", true);
+  reset.onclick = () => {
+    clearPins();
+    i.pins = {};
+    layoutCache.get(i.model)?.clear();
+    relayout(i, true);
+  };
+  bar.append(districts, reset);
+  stage.appendChild(bar);
+}
+
+// variable peek: small panel with name, line, uses and the code at the line
+function varInfo(lay: MetroLayout, id: string) {
+  const v = lay.vars.find((x) => x.id === id.slice(4));
+  return v ?? null;
+}
+function showPeek(i: MetroInstance, v: { name: string; line: number; uses: number[]; x: number; y: number }) {
+  hidePeek();
+  const stage = i.canvas?.closest(".map-pane")?.parentElement;
+  if (!stage) return;
+  const model = i.model;
+  const lay = layoutFor(model, i.pins);
+  const host = [...i.openRooms.values()].find((r) => v.x > r.x && v.x < r.x + r.w && v.y > r.y && v.y < r.y + r.h);
+  const hostId = [...i.openRooms.entries()].find(([, r]) => r === host)?.[0];
+  const hostSt = lay.stations.find((s2) => s2.id === hostId);
+  const path = hostSt?.path ?? "";
+  const div = document.createElement("div");
+  div.dataset.mePeek = "";
+  div.style.cssText = "position:absolute;left:12px;top:12px;z-index:6;max-width:360px;background:var(--bg-2,#141210);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12px 'JetBrains Mono Variable',monospace;color:var(--text)";
+  const uses = v.uses.length ? `uses at lines ${v.uses.join(", ")}` : "no uses";
+  div.innerHTML = "";
+  const title = document.createElement("div");
+  title.textContent = `${v.name} · line ${v.line} · ${uses}`;
+  title.style.cssText = "font-weight:600";
+  const code = document.createElement("pre");
+  code.style.cssText = "margin:6px 0 0;white-space:pre;overflow:auto;max-height:160px;opacity:.85";
+  code.textContent = "…";
+  div.append(title, code);
+  stage.appendChild(div);
+  if (path) api.file(path).then((f) => {
+    const lines = (f.content ?? "").split("\n");
+    code.textContent = lines.slice(Math.max(0, v.line - 3), v.line + 4).join("\n");
+  }).catch(() => { code.textContent = "(no source)"; });
+}
+function hidePeek() {
+  document.querySelectorAll("[data-me-peek]").forEach((n) => n.remove());
+}
+function onMoveHover(e: PointerEvent) {
+  const i = inst;
+  if (!i || !i.canvas || !i.view) return;
+  const view = i.view;
+  const pt = canvasXY(i, e);
+  if (!pt) return;
+  const hit = hitMetro(i, pt.x, pt.y, view);
+  const lay = layoutFor(i.model, i.pins);
+  // hover a variable: name, line, uses, in a small injected tooltip
+  if (view.scale > Z_NEAR && hit && hit.kind === "station" && hit.id.startsWith("var:")) {
+    const v = varInfo(lay, hit.id);
+    if (v) {
+      i.hoverVar = { x: v.x, y: v.y, name: v.name, line: v.line, uses: v.uses };
+      let tip = document.querySelector<HTMLElement>("[data-me-hover]");
+      if (!tip) {
+        tip = document.createElement("div");
+        tip.setAttribute("data-me-hover", "");
+        tip.style.cssText = "position:fixed;z-index:20;pointer-events:none;background:var(--bg-2,#141210);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:11px 'JetBrains Mono Variable',monospace;color:var(--text)";
+        document.body.appendChild(tip);
+      }
+      const uses = v.uses.length ? v.uses.length + (v.uses.length === 1 ? " use" : " uses") : "no uses";
+      tip.textContent = `${v.name} · line ${v.line} · ${uses}`;
+      tip.style.left = `${e.clientX + 12}px`;
+      tip.style.top = `${e.clientY + 12}px`;
+      return;
+    }
+  }
+  i.hoverVar = null;
+  document.querySelector("[data-me-hover]")?.remove();
+}
+
+// – export ------------------------------------------------------------------
+/** Metro variant bound to one model: drag wiring, pins, inner data. */
+let wired = false;
+export function metroVariantFor(model: MapModel): Variant {
+  const i = forModel(model);
+  inst = i;
+  i.pins = readPins();
+  // inner data: apply once loaded, then repaint so rooms open with variables
+  void innerFor(model).then((m2) => {
+    i.inner = m2;
+    i.innerLoaded = true;
+    const lay = layoutFor(model, i.pins);
+    applyInner(lay, m2);
+    relayout(i, true);
+  });
+  // capture-phase drag: a gesture that starts on a station, room or variable
+  // never reaches the shell's pan. Wired once – variantFor can run per model.
+  if (!wired) {
+    wired = true;
+    window.addEventListener("pointerdown", onDownCapture, true);
+    window.addEventListener("pointermove", onMoveCapture, true);
+    window.addEventListener("pointerup", onUpCapture, true);
+    window.addEventListener("pointermove", onMoveHover);
+  }
+  setTimeout(() => injectControls(i), 0);
+  // test handle: e2e specs read placed labels, open rooms and paint times
+  (globalThis as unknown as Record<string, unknown>).__me = i;
+  return {
+    id: "b",
+    draw: (ctx, m, view, overlays, sel) => drawMetro(ctx, m, view, overlays, sel),
+    hit: (x, y, view) => hitMetro(i, x, y, view),
+    fit: (pick, view, set) => fitMetro(i, pick, view, set),
+  };
+}
+
+/** Pure layout for tests and the shell hook: same model and pins, same layout. */
+export function metroLayoutFor(model: MapModel): MetroLayout | null {
+  return layoutFor(model, forModel(model).pins);
 }
 
 export const metroVariant: Variant = {
-  id: "a",
-  draw: drawMetro,
-  hit(x, y, view) { return hitMetro(x, y, view, null); },
-  fit(pick, view, set) { fitMetro(pick, view, set, null); },
+  id: "b",
+  draw: (ctx, model, view, overlays, sel) => drawMetro(ctx, model, view, overlays, sel),
+  hit: (x, y, view) => (inst ? hitMetro(inst, x, y, view) : null),
+  fit: (pick, view, set) => { if (inst) fitMetro(inst, pick, view, set); },
 };
-
-/**
- * The variant needs the model for hit and fit, which the Variant interface
- * does not pass. Map.tsx wires it once: metroVariantFor(model) returns a
- * variant bound to that model. metroVariant above stays for the interface's
- * sake and returns null picks without a model.
- */
-export function metroVariantFor(model: MapModel): Variant {
-  return {
-    id: "a",
-    draw: drawMetro,
-    hit: (x, y, view) => hitMetro(x, y, view, model),
-    fit: (pick, view, set) => fitMetro(pick, view, set, model),
-  };
-}
-
-// Test and probe hook: pure functions only, assigned once at module load.
-// The spec draws and hit-tests in the page through these; nothing here is
-// written per frame (critic: prod code must not carry a per-frame global).
-if (typeof window !== "undefined") {
-  (window as unknown as Record<string, unknown>).__kulaMetro = {
-    build: metroLayout,
-    draw: drawMetro,
-    hit: hitMetro,
-    fitView,
-    labels: placeLabels,
-  };
-}
 
 export { layoutFor, placeLabels };
