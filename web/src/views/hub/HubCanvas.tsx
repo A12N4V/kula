@@ -2,7 +2,7 @@
 // lanes above. Edits go to the draft (kula.toml on save); moved nodes are kept
 // on refs/kula/meta straight away, so moving things never dirties the tree.
 
-import "@xyflow/react/dist/style.css";
+import "@xyflow/react/dist/base.css";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import {
   Background, BackgroundVariant, Handle, MarkerType, Position, ReactFlow, applyNodeChanges, useReactFlow, useStore,
