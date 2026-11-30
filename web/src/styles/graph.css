@@ -5,16 +5,12 @@
   radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 22px 22px; }
 .graph-overlay { position: absolute; z-index: 5; }
 .hud { top: 14px; left: 14px; display: flex; gap: 6px; }
-.seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
-.seg button { height: 26px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); cursor: pointer; }
-.seg button.on { color: var(--text); background: transparent; border-color: transparent; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent); }
 .legend { left: 14px; bottom: 14px; width: 250px; max-height: 45%; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .legend .li { display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--r-sm); cursor: pointer; color: var(--text-2); }
 .legend .li:hover, .legend .li.on { background: var(--panel-2); color: var(--text); }
 .legend .sw { width: 9px; height: 9px; border-radius: var(--r-sm); flex: none; }
 .legend .li .n { margin-left: auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .zoom { right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 4px; }
-.zoom .btn { width: 30px; padding: 0; }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); z-index: 4; }
 @keyframes logo-flicker { 0%, 100% { opacity: 1; } 40% { opacity: .55; } 45% { opacity: 1; } 70% { opacity: .8; } }
 @keyframes draw-k { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
@@ -43,7 +39,7 @@
 .stat { padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-2); }
 .stat b { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--text-3); font-size: 11px; }
-.note { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-2); margin-bottom: 8px; white-space: pre-wrap; }
+.note { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-2); margin-bottom: 8px; white-space: pre-wrap; }
 
 /* ================================================================ graph v3
    One variable per channel; no glow. Structure comes from territories,
@@ -54,11 +50,9 @@
   background: var(--panel); border-color: var(--line);
 }
 .hud-btn { height: 30px; }
-.btn.icon-only { width: 30px; padding: 0; }
 .hud-stats { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
 .hud-stats b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hud-stats i { width: 1px; height: 12px; margin: 0 4px; background: var(--line-2); }
-.zoom .btn { width: 30px; height: 30px; }
 .graph-wrap.inspecting .zoom { right: 404px; }
 
 .hover-card { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 10px; padding: 7px 12px 7px 8px;
@@ -106,55 +100,19 @@ b.in { color: var(--blue) !important; } b.out { color: var(--accent) !important;
 .section-title.out::before { background: var(--accent); }
 .kind-badge { font-family: var(--mono); font-weight: 650; }
 
-@media (max-width: 760px) {
-  .graph-wrap.inspecting .zoom { right: 14px; }
-  .legend { width: calc(100% - 72px); max-height: 38%; }
-  .hover-card { max-width: calc(100% - 28px); }
-  .hc-stats span:nth-child(n+4) { display: none; }
-}
 
 .hover-card { top: auto; bottom: 14px; }
 @keyframes card-in { from { opacity: 0; transform: translate(-50%, 3px); } to { opacity: 1; transform: translate(-50%, 0); } }
-@media (max-width: 760px) { .hover-card { bottom: auto; top: 58px; } }
 
 /* ================================================================ loader: the mark assembling */
-/* graph loader: the mark as a recursive ASCII zoom, blocking the graph, with honest progress (AsciiMark.tsx) */
-.graph-loader { position: absolute; inset: 0; z-index: 30; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 20px; padding: 32px 24px 36px;
-  background: var(--bg); }
-.graph-loader.leaving { animation: gl-out .45s var(--ease) both; pointer-events: none; }
-@keyframes gl-out { to { opacity: 0; } }
-.gl-field { position: relative; width: min(760px, 100%); height: 100%; min-height: 160px; overflow: hidden; }
 .ascii-mark { position: absolute; inset: 0; margin: 0; font: 400 9px/9px var(--mono); letter-spacing: 0; color: var(--accent); white-space: pre; overflow: hidden;
   user-select: none; font-variant-ligatures: none; }
-.gl-meter { width: min(520px, 100%); font: 500 11px var(--mono); color: var(--text-3); }
-.gl-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
-.gl-step { color: var(--text); text-transform: uppercase; letter-spacing: .14em; font-size: 10.5px; }
-.gl-detail { color: var(--text-3); font-variant-numeric: tabular-nums; }
-.gl-pct { color: var(--text); font-variant-numeric: tabular-nums; white-space: pre; }
-.gl-bar { position: relative; height: 3px; background: var(--line); }
-.gl-bar i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transition: transform .18s linear; }
-.gl-bar b { position: absolute; top: -3px; width: 1px; height: 9px; background: var(--line-2); }
-.gl-steps { display: flex; margin-top: 7px; font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; }
-.gl-steps span { flex-basis: 0; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; color: var(--text-3); opacity: .5; padding-right: 6px; }
-.gl-steps span.done { opacity: .9; }
-.gl-steps span.on { color: var(--accent); opacity: 1; }
-.mini-loader { display: grid; justify-items: center; gap: 14px; color: var(--text-3); font: 500 11px var(--mono); }
-.ml-field { position: relative; width: 220px; height: 130px; overflow: hidden; }
-.ml-field .ascii-mark { font-size: 6px; line-height: 6px; }
-@media (max-width: 760px) { .gl-field { min-height: 120px; } .ascii-mark { font-size: 7px; line-height: 7px; } .gl-steps span:not(.on) { font-size: 0; } }
-@media (prefers-reduced-motion: reduce) { .gl-bar i { transition: none; } }
 
 /* graph HUD: wraps instead of running off a narrow screen */
 .graph-overlay.hud { right: 14px; flex-wrap: wrap; align-content: flex-start; pointer-events: none; }
 .graph-overlay.hud > * { pointer-events: auto; }
 
 /* inspector: a fenced symbol says so first */
-.insp-guard { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 8px; border: 1px solid var(--line); font-size: 11.5px; color: var(--text-2); }
-.insp-guard svg { color: var(--text-3); }
-.insp-guard.locked { border-color: color-mix(in oklab, var(--red) 40%, var(--line)); }
-.insp-guard.hidden { border-color: color-mix(in oklab, var(--violet) 40%, var(--line)); }
-.insp-guard.review { border-color: color-mix(in oklab, var(--yellow) 40%, var(--line)); }
-.insp-guard > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 /* graph: path trace, fence key, node menu */
 .trace-chip, .fence-key { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
@@ -169,14 +127,14 @@ b.in { color: var(--blue) !important; } b.out { color: var(--accent) !important;
 .fk-task { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fk { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .graph-wrap:has(.trace-chip, .fence-key) .hover-card { bottom: 64px; }
-.node-menu { position: fixed; z-index: 80; width: 236px; padding: 4px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); animation: view-in .12s var(--ease) both; }
+.node-menu { position: fixed; z-index: 80; width: 236px; padding: 4px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--shadow); animation: view-in .12s var(--ease) both; }
 .nm-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 12px; overflow: hidden; }
 .nm-head .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-menu button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.node-menu button:hover, .node-menu button:focus-visible { background: var(--panel-2); color: var(--text); outline: none; }
+.node-menu button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--text-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; transition: background var(--dur), border-color var(--dur), color var(--dur); }
+.node-menu button:hover, .node-menu button:focus-visible { background: var(--sweep); border-color: var(--accent); color: var(--text); outline: none; }
+.node-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 .node-menu button .muted { font-size: 10.5px; }
 
-@media (max-width: 760px) { .trace-chip, .fence-key { left: 14px; right: 14px; transform: none; max-width: none; bottom: 64px; } }
 
 /* graph: fence legend */
 .fk-wf { flex: none; }
@@ -184,17 +142,12 @@ b.in { color: var(--blue) !important; } b.out { color: var(--accent) !important;
 .fk-means { font-size: 10.5px; }
 
 /* D1: hover/focus system – quiet borders instead of decoration shadows. */
-.seg button { border: 1px solid transparent; }
-.seg button.on { color: var(--text); background: transparent; border-color: transparent; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent); }
 .inspector { box-shadow: none; border-left: 1px solid var(--line-2); border-top: 1px solid var(--line-2); }
 .hover-card { box-shadow: none; border: 1px solid var(--line-2); }
 .node-menu { box-shadow: none; }
-.seg button { height: 28px; }
 
 /* g1: inspector reach-for actions – keyboard reachable, dense, copyable. */
 .insp-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
-.insp-actions .btn { font-size: 11px; }
-.insp-actions .btn svg { width: 13px; height: 13px; }
 .insp-actions .btn.on { border-color: var(--accent); color: var(--text); }
 .fence-wrap { position: relative; }
 .fence-pick { position: absolute; top: calc(100% + 4px); right: 0; z-index: 9; display: flex; gap: 4px; padding: 4px; width: max-content; border: 1px solid var(--line-2); background: var(--panel); }
@@ -212,13 +165,6 @@ b.in { color: var(--blue) !important; } b.out { color: var(--accent) !important;
 .legend .grip-top::after { top: 20px; }
 
 /* g1: phone floor – graph controls reach 40px. */
-@media (max-width: 760px) {
-  .seg button { height: 40px; padding: 0 14px; }
-  .hud-btn { height: 40px; }
-  .zoom .btn { width: 40px; height: 40px; }
-  .legend-head { height: 40px; }
-  .legend .grip-right, .legend .grip-top { display: none; }
-}
 
 /* graph: isolate */
 .legend-clear-row { display: flex; }
@@ -256,4 +202,15 @@ b.in { color: var(--blue) !important; } b.out { color: var(--accent) !important;
 .iso-save { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); font-size: 11px; }
 .iso-save input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 11.5px; }
 .iso-save input:focus { outline: none; border-color: var(--accent); }
-@media (max-width: 760px) { .iso-panel { width: auto; right: 14px; max-height: 50%; } }
+
+/* ---------- one header strip: mode toggle, layout, overlays, stats */
+.graph-head { position: relative; z-index: 6; background: var(--bg); }
+.graph-wrap > .graph-head { position: absolute; top: 0; left: 0; right: 0; }
+.graph-wrap > .graph-canvas { top: 44px; }
+.graph-wrap > .inspector { top: 56px; }
+.graph-head .seg { flex: none; padding: 0; background: transparent; }
+.graph-head .hud-stats { margin-left: auto; border: 0; background: none; white-space: nowrap; }
+.ct { grid-template-rows: auto minmax(0, 1fr); }
+.ct > .graph-head .ct-crumbs { max-width: 40%; }
+@media (max-width: 1100px) { .graph-head .hud-stats { display: none; } }
+.graph-wrap > .inspector { z-index: 31; }

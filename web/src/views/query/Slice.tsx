@@ -25,7 +25,7 @@ function Peers({ title, area, peers, open }: { title: string; area: string; peer
   );
 }
 
-export default function Slice({ go, version }: Nav) {
+export default function Slice({ go, version, target }: Nav) {
   const [text, setText] = useSaved<string>(KEY, "");
   const [hops, setHops] = useSaved<number>("kula.slice.hops", 1);
   const [res, setRes] = useState<S | null>(null);
@@ -33,12 +33,25 @@ export default function Slice({ go, version }: Nav) {
   const [busy, setBusy] = useState(false);
   const code = useCode();
   const sels = text.split(/[\s,]+/).filter(Boolean);
+  const [hot, setHot] = useState<string[]>([]);
+  useEffect(() => { api.overview().then((o) => setHot(o.hotspots.slice(0, 5).map((h) => h.path))).catch(() => {}); }, []);
+  const cut = (list: string[]) => {
+    setBusy(true); setErr("");
+    api.isolate(list, hops).then(setRes).catch((e) => { setErr(e.message); setRes(null); }).finally(() => setBusy(false));
+  };
   const run = () => {
     if (!sels.length) return;
     setBusy(true); setErr("");
     api.isolate(sels, hops).then(setRes).catch((e) => { setErr(e.message); setRes(null); }).finally(() => setBusy(false));
   };
   useEffect(() => { if (sels.length && res) run(); }, [hops, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Slice from here" on a graph node lands with its selector and cuts at once.
+  useEffect(() => {
+    const t = target?.slice;
+    if (!t) return;
+    setText(t); setBusy(true); setErr("");
+    api.isolate([t], hops).then(setRes).catch((e) => { setErr(e.message); setRes(null); }).finally(() => setBusy(false));
+  }, [target?.slice]); // eslint-disable-line react-hooks/exhaustive-deps
   const openNode = (n: { path: string; start_line: number; id: number; name: string; kind: any }) => code.open({ path: n.path, line: n.start_line, id: n.id, name: n.name, kind: n.kind });
   const files = res ? groupBy(res.nodes.filter((n) => n.kind !== "file" && n.kind !== "package"), (n) => n.path) : [];
 
@@ -54,7 +67,16 @@ export default function Slice({ go, version }: Nav) {
       </header>
       {!res ? (
         <div className="qv-main one">
-          <Widget area="slice" title="Slice">{err ? <pre className="w-out">{err}</pre> : <WEmpty icon={<Icon.isolate />}>Name what to cut out, like src/graph or Repo.status</WEmpty>}</Widget>
+          <Widget area="slice" title="Slice">{err ? <pre className="w-out">{err}</pre> : (
+            <div className="qv-list qv-hot">
+              <WEmpty icon={<Icon.isolate />}>Name what to cut out or pick a hotspot</WEmpty>
+              {hot.map((h) => (
+                <button key={h} className="kq-ex" onClick={() => { setText(h); cut([h]); }}>
+                  <b>{splitPath(h).base}</b><span className="mono">{h}</span>
+                </button>
+              ))}
+            </div>
+          )}</Widget>
         </div>
       ) : (
         <div className="qv-main" style={{ ["--list-w" as string]: "minmax(0, 1fr)" }}>
@@ -80,10 +102,10 @@ export default function Slice({ go, version }: Nav) {
           </div>
         </div>
       )}
-      <Docked label="Slice">
+      <Docked label="Slice" primary>
         <div className="ct ct-side qv-side" data-testid="slice-side">
           <div className="ct-side-head">
-            <div className="ct-pick on"><b>{sels.length ? sels.join(" ") : "No slice"}</b><span className="ct-sub">{`${hops} hop${hops === 1 ? "" : "s"} around`}</span></div>
+            <div className={`ct-pick${sels.length ? " on" : ""}`}><b>{sels.length ? sels.join(" ") : "No slice"}</b><span className="ct-sub">{`${hops} hop${hops === 1 ? "" : "s"} around`}</span></div>
           </div>
           {res && (
             <div className="ct-side-scroll">

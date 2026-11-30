@@ -1,25 +1,31 @@
 //! kula – git, with a map.
+// The MCP tool schemas are large json! literals; keep the macro recursion under the limit.
+#![recursion_limit = "512"]
 
 mod agent;
 mod agent_config;
 mod agents;
+mod attribution;
 mod cache;
 mod clean;
 mod cli;
 mod cmd;
 mod config;
 mod events;
+mod extensions;
 mod graph;
 mod guard;
 mod index;
 mod isolate;
 mod kg;
+mod kulastore;
 mod lang_cmd;
 mod launch;
 mod layers;
 mod mcp;
 mod memory;
 mod meta;
+mod ops;
 mod orch;
 mod project;
 mod research;
@@ -29,6 +35,7 @@ mod server;
 mod setup;
 mod skills;
 mod term;
+mod usage;
 mod workflow;
 
 use anyhow::{bail, Result};

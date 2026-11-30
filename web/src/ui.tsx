@@ -22,6 +22,7 @@ export const Icon = {
   box: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="3.5" y="7" width="17" height="10" /><path d="M7 7v10" /></svg>),
   home: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="4" y="4" width="7" height="7" fill="currentColor" /><rect x="13" y="4" width="7" height="7" /><rect x="4" y="13" width="7" height="7" /><rect x="13" y="13" width="7" height="7" /></svg>),
   graph: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M12 12 5.5 6.5M12 12l6.5-5.5M12 12v7" /><rect x="9.5" y="9.5" width="5" height="5" fill="currentColor" /><circle cx="5" cy="6" r="2" /><circle cx="19" cy="6" r="2" /><circle cx="12" cy="20" r="2" /></svg>),
+  map: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M9 4 4 6v14l5-2 6 2 5-2V4l-5 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>),
   changes: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="4" y="4" width="16" height="16" /><path d="M12 7.5v6M9 10.5h6M9 16.5h6" /></svg>),
   history: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M12 3v5.5M12 10.5v3M12 15.5V21" /><circle cx="12" cy="9.5" r="1.1" fill="currentColor" /><circle cx="12" cy="14.5" r="1.1" fill="currentColor" /><circle cx="12" cy="9.5" r="2.5" /><circle cx="12" cy="14.5" r="2.5" /></svg>),
   branches: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><circle cx="7" cy="5" r="2" /><circle cx="7" cy="19" r="2" /><rect x="15" y="6" width="4" height="4" /><path d="M7 7v10M17 10c0 4-3 5-10 7" /></svg>),
@@ -36,9 +37,11 @@ export const Icon = {
   refresh: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" /></svg>),
   plus: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M12 5v14M5 12h14" /></svg>),
   minus: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M5 12h14" /></svg>),
+  fit: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>),
   target: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.5" /></svg>),
   gear: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M18.88 9.87L21.36 10.39L21.36 13.61L18.88 14.13L18.37 15.36L19.76 17.48L17.48 19.76L15.36 18.37L14.13 18.88L13.61 21.36L10.39 21.36L9.87 18.88L8.64 18.37L6.52 19.76L4.24 17.48L5.63 15.36L5.12 14.13L2.64 13.61L2.64 10.39L5.12 9.87L5.63 8.64L4.24 6.52L6.52 4.24L8.64 5.63L9.87 5.12L10.39 2.64L13.61 2.64L14.13 5.12L15.36 5.63L17.48 4.24L19.76 6.52L18.37 8.64Z" /><circle cx="12" cy="12" r="3" /></svg>),
   // An agent: a head (structure) wired to the graph by its antenna (a node), eyes as "you are here" marks.
+  harmonograph: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M21.0 12.0 20.5 13.8 19.1 15.6 17.0 17.1 14.6 18.4 11.9 19.4 9.3 20.0 7.0 20.3 5.2 20.2 4.2 19.7 4.0 18.9 4.5 17.9 5.8 16.6 7.7 15.2 10.0 13.6 12.4 12.0 14.7 10.4 16.7 9.0 18.2 7.7 19.0 6.6 19.1 5.8 18.6 5.3 17.4 5.1 15.6 5.1 13.6 5.5 11.5 6.2 9.4 7.0 7.7 8.1 6.4 9.3 5.7 10.7 5.7 12.0 6.2 13.3 7.4 14.5 8.9 15.6 10.7 16.5 12.7 17.2 14.5 17.7 16.0 17.8 17.1 17.8 17.6 17.5 17.6 16.9 17.1 16.2 16.0 15.3 14.6 14.2 12.9 13.1 11.2 12.0 9.7 10.9 8.3 9.9 7.4 9.0 6.9 8.2 7.0 7.6 7.6 7.2 8.5 7.1 9.8 7.1 11.3 7.4 12.8 7.9 14.2 8.5 15.4 9.3 16.2 10.1 16.5 11.1 16.4 12.0 15.9 12.9 15.0 13.8 13.8 14.6 12.5 15.2 11.1 15.7 9.9 16.0 8.9 16.1 8.2 16.1 8.0 15.9 8.1 15.5 8.6 15.0 9.4 14.3 10.5 13.6 11.7 12.8 12.9 12.0 14.0 11.2 14.8 10.5 15.4 9.8 15.6 9.3 15.5 8.9 15.0 8.6 14.2 8.5 13.2 8.6 12.2 8.7 11.1 9.1 10.2 9.5 9.4 10.1 8.9 10.7 8.8 11.3 8.9 12.0 9.4 12.7 10.1 13.3 11.0 13.8 11.9 14.3 12.9 14.6 13.7 14.8 14.4 14.9 14.8 14.9 14.9 14.7 14.7 14.5 14.3 14.1 13.6 13.6 12.8 13.1 12.0 12.6 11.1 12.0 10.4 11.4 9.8 10.9 9.5 10.5 9.4 10.1 9.6 9.8 10.0 9.6 10.6 9.5 11.3 9.6 12.1 9.7 12.8 9.9 13.5 10.2 14.0 10.6 14.2 11.1 14.3 11.5 14.1 12.0 13.7 12.5 13.2 12.9 12.5 13.3 11.8 13.6 11.2 13.8 10.6 14.0 10.2 14.1 10.0 14.0 10.0 13.9 10.2 13.7 10.5 13.5 11.0 13.2 11.6 12.8 12.2 12.4 12.8 12.0 13.3 11.6 13.6 11.2 13.8 10.9 13.8 10.7 13.6 10.4 13.3 10.3 12.8 10.3 12.3 10.3 11.8 10.4 11.3 10.5 10.8 10.8 10.5 11.0 10.4 11.3 10.4 11.7 10.6 12.0" /></svg>),
   agents: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="5" y="8.5" width="14" height="11" /><path d="M12 8.5V5.5M3 12.5v3.5M21 12.5v3.5M9.5 16.5h5" /><circle cx="12" cy="4" r="1.6" /><rect x="8.5" y="11.5" width="2" height="2" fill="currentColor" /><rect x="13.5" y="11.5" width="2" height="2" fill="currentColor" /></svg>),
   workflow: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="3.5" y="4" width="5" height="5" /><rect x="15.5" y="4" width="5" height="5" fill="currentColor" /><rect x="9.5" y="15" width="5" height="5" /><path d="M8.5 6.5h7M18 9v3.5H12V15" /></svg>),
   memory: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M6 4h12v16l-6-4-6 4z" /><circle cx="12" cy="10" r="1.6" fill="currentColor" /></svg>),
@@ -57,6 +60,7 @@ export const Icon = {
   copy: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="8.5" y="8.5" width="11" height="11" /><path d="M15.5 8.5V5.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3" /></svg>),
   play: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M7 5v14l11-7z" fill="currentColor" /></svg>),
   lock: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="5" y="11" width="14" height="9" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>),
+  panelRight: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="3.5" y="4.5" width="17" height="15" /><path d="M14.5 4.5v15" /></svg>),
   sidebar: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><rect x="3.5" y="4.5" width="17" height="15" /><path d="M9.5 4.5v15" /><path d="M5.8 8.5h1.6M5.8 11h1.6M5.8 13.5h1.6" /></svg>),
   folder: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M3.5 6.5h6l2 2h9v10h-17z" /></svg>),
   file: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4" /></svg>),
@@ -65,6 +69,27 @@ export const Icon = {
   chevron: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="m6 9 6 6 6-6" /></svg>),
   sun: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>),
   check: () => (<svg viewBox="0 0 24 24" {...P} width="16" height="16"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>),
+  pin: () => (<svg viewBox="0 0 24 24" {...P} width="12" height="12"><circle cx="12" cy="12" r="4" /></svg>),
+};
+
+// Settings section icons: two tones – the outline in ink and one mark in the
+// section hue (the section's --hue is set on the button's style). 18px.
+// The SVG grammar is shared with the Icon set above: rounded structure
+// geometry, one filled or accent-coloured mark per glyph.
+const Q = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+export const SetIcon: Record<string, () => ReactNode> = {
+  general: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" stroke="var(--hue)" /><circle cx="10" cy="17" r="2" stroke="var(--hue)" /></svg>),
+  appearance: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="var(--hue)" stroke="none" /></svg>),
+  graph: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><path d="M7 7l10 4M7 7l3 10M17 11l-7 6" /><circle cx="7" cy="7" r="2" /><circle cx="17" cy="11" r="2" fill="var(--hue)" stroke="var(--hue)" /><circle cx="10" cy="17" r="2" /></svg>),
+  colours: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="var(--hue)" stroke="none" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg>),
+  keys: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" /><path d="M17 10h.01" stroke="var(--hue)" strokeWidth="2.4" /></svg>),
+  git: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><circle cx="7" cy="5" r="2" /><circle cx="7" cy="19" r="2" /><circle cx="17" cy="8" r="2" stroke="var(--hue)" /><path d="M7 7v10M17 10c0 4-4 5-10 7" /></svg>),
+  issues: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="2.5" fill="var(--hue)" stroke="none" /></svg>),
+  agents: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><rect x="5" y="8" width="14" height="11" rx="2" /><path d="M12 8V5M9.5 16h5" /><circle cx="12" cy="4" r="1.4" /><circle cx="9.5" cy="12" r="1.2" fill="var(--hue)" stroke="none" /><circle cx="14.5" cy="12" r="1.2" fill="var(--hue)" stroke="none" /></svg>),
+  extensions: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><path d="M9 4v4M15 4v4M6 8h12v4a6 6 0 0 1-12 0z" /><path d="M12 18v3" stroke="var(--hue)" /></svg>),
+  account: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><circle cx="12" cy="9" r="3.5" /><path d="M5 20c1.2-3.5 4-5 7-5s5.8 1.5 7 5" /><circle cx="18" cy="6" r="2" fill="var(--hue)" stroke="none" /></svg>),
+  langs: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><path d="M8 7l-4 5 4 5M16 7l4 5-4 5" /><path d="M13.5 5l-3 14" stroke="var(--hue)" /></svg>),
+  disk: () => (<svg viewBox="0 0 24 24" {...Q} width="18" height="18"><ellipse cx="12" cy="6" rx="7" ry="2.5" /><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6" /><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" stroke="var(--hue)" /></svg>),
 };
 /**
  * The mark: the kula ring drawn with kula rings (src/mark.ts). Small sizes show

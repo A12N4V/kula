@@ -3,7 +3,7 @@
 // dock into the shell's right sidebar and the Project tree picks files in place.
 // Model, layout and paint live beside this file.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { api, type GraphData } from "../../api";
 import { useCode } from "../../CodePanel";
 import { Empty, Icon, Kind, useToast } from "../../ui";
@@ -15,7 +15,7 @@ import { build, connected, kindOf, KINDS, selKey, type FileN, type KindId, type 
 import { SelectedPanel } from "./SelectedPanel";
 import { usePrefs } from "./state";
 
-type Props = { focus: number | null; setFocus: (id: number | null) => void; version: number; layout: ReactNode };
+type Props = { focus: number | null; setFocus: (id: number | null) => void; version: number };
 
 export default function CodeCanvas(props: Props) {
   const [data, setData] = useState<GraphData | null>(null);
@@ -43,7 +43,7 @@ export default function CodeCanvas(props: Props) {
   return <Canvas key={repo} m={m} {...props} rescan={rescan} busy={busy} />;
 }
 
-function Canvas({ m, focus, setFocus, layout, rescan, busy }: Props & { m: Model; rescan: () => void; busy: boolean }) {
+function Canvas({ m, focus, setFocus, rescan, busy }: Props & { m: Model; rescan: () => void; busy: boolean }) {
   const code = useCode();
   const [p, set] = usePrefs();
   const [sel, setSel] = useState<Selection>(null);
@@ -213,8 +213,8 @@ function Canvas({ m, focus, setFocus, layout, rescan, busy }: Props & { m: Model
   };
   const onDouble = (e: MouseEvent) => {
     const hit = hitAt(e);
-    if (hit?.type === "sym") openSrc(hit.sym);
-    else if (hit?.type === "file") code.open({ path: hit.file.path, name: hit.file.name, kind: "file", id: hit.file.id });
+    if (hit?.type === "sym") code.edit({ path: hit.sym.file.path, line: hit.sym.line, end: hit.sym.end, name: hit.sym.name, kind: hit.sym.kind, id: hit.sym.id });
+    else if (hit?.type === "file") code.edit({ path: hit.file.path, name: hit.file.name, kind: "file", id: hit.file.id });
     else if (hit?.type === "dir" || hit?.type === "toggle") { const b = placed.dirs.get(hit.dir); if (b) fit(b, 3); }
   };
 
@@ -237,19 +237,20 @@ function Canvas({ m, focus, setFocus, layout, rescan, busy }: Props & { m: Model
   const hovered = hover?.hit?.type === "sym" ? hover.hit.sym : null;
 
   return (
-    <div className="ct">
+    <div className="graph-wrap"><div className="ct">
+      <header className="qv-head graph-head">
+        <Crumbs m={m} sel={sel} pick={(s) => pick(s)} />
+      </header>
       <div className="ct-stage" ref={wrap}>
         <canvas ref={cv} className="ct-canvas" aria-label="Code canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => !drag.current && setHover(null)} onDoubleClick={onDouble}
           style={{ cursor: hover ? "pointer" : "default" }} />
-        <div className="ct-float">
-          {layout}
-          <Crumbs m={m} sel={sel} pick={(s) => pick(s)} />
-        </div>
         <CodePeek reg={peek} sym={sel?.type === "sym" ? sel.sym : hovered} file={selFile} redraw={draw} open={openSrc} />
         <div className="ct-zoom" role="group" aria-label="Zoom">
-          <button className="btn sm" aria-label="Zoom in" onClick={() => zoomAt(size.current.w / 2, size.current.h / 2, 1.25)}><Icon.plus /></button>
+          <button className="btn sm" aria-label="Fit" title="Fit" onClick={() => fit()}><Icon.fit /></button>
+          <button className="btn sm" aria-label="Locate" title="Locate selection" disabled={!sel} onClick={() => { const b = boxOf(sel); if (b) center(b); }}><Icon.target /></button>
+          <i className="ct-zoom-sep" />
           <button className="btn sm" aria-label="Zoom out" onClick={() => zoomAt(size.current.w / 2, size.current.h / 2, 0.8)}><Icon.minus /></button>
-          <button className="btn sm" aria-label="Fit" title="Fit" onClick={() => fit()}><Icon.target /></button>
+          <button className="btn sm" aria-label="Zoom in" onClick={() => zoomAt(size.current.w / 2, size.current.h / 2, 1.25)}><Icon.plus /></button>
         </div>
         {hover && <Tip hit={hover.hit} x={hover.x} y={hover.y} m={m} />}
         {!placed.files.size && <div className="ct-empty">No files to draw<button className="btn sm" onClick={() => set({ only: false })}>Show all</button></div>}
@@ -257,7 +258,7 @@ function Canvas({ m, focus, setFocus, layout, rescan, busy }: Props & { m: Model
       <Docked label="Selected">
         <SelectedPanel m={m} sel={sel} p={p} counts={counts} set={set} pick={(s) => pick(s)} open={openSrc} rescan={rescan} busy={busy} />
       </Docked>
-    </div>
+    </div></div>
   );
 }
 

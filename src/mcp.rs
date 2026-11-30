@@ -5,7 +5,7 @@ use crate::git::Repo;
 use crate::graph;
 use crate::guard::Guards;
 use crate::store::{Node, Store};
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
@@ -29,12 +29,28 @@ fn tools() -> Value {
           "inputSchema": s(json!({ "select": { "type": "array", "items": { "type": "string" } }, "hops": { "type": "integer", "description": "neighbourhood for symbol selectors without ~N (default 1)" }, "limit": { "type": "integer", "description": "max nodes and peers listed (default 200)" } }), &["select"]) },
         { "name": "flows", "description": "Execution flows reachable from entry points.",
           "inputSchema": s(json!({ "limit": { "type": "integer" } }), &[]) },
-        { "name": "flowmap", "description": "The execution flow map: entry points (routes, main, tests, uncalled callers) unrolled into ordered steps in call order, each step flagged when it sits inside an if, loop, match or try, grouped into domains. Use it to see how a request or command actually runs before assigning work around it.",
+        { "name": "flowmap", "description": "The execution flow map: entry points (routes, main, CLI subcommands, tests, uncalled callers) unrolled into ordered steps in call order, each step flagged when it sits inside an if, loop, match or try, grouped into domains. Use it to see how a request or command actually runs before assigning work around it.",
           "inputSchema": s(json!({ "limit": { "type": "integer", "description": "max flows (default 30)" } }), &[]) },
         { "name": "notes", "description": "Human notes and annotations attached to the repo, files and symbols.",
           "inputSchema": s(json!({ "target": { "type": "string" } }), &[]) },
+        { "name": "kula_flows", "description": "Alias of flowmap – the same flows the /api/flowmap endpoint returns, entry points unrolled into ordered steps with branch flags and domains.",
+          "inputSchema": s(json!({ "limit": { "type": "integer", "description": "max flows (default 30)" } }), &[]) },
+        { "name": "kula_fence_explain", "description": "Why a seat may or may not touch a file or symbol: the full fence chain – repository rules, then the team's task and workflow, then the seat's own fence – each layer's verdicts and the one that decided (highest wins).",
+          "inputSchema": s(json!({ "target": { "type": "string", "description": "a path, path:name, or a bare symbol name" }, "seat": { "type": "string", "description": "seat name or agent id; omit for no seat" } }), &["target"]) },
         { "name": "issues", "description": "Local issues and proposals tracked in git.",
           "inputSchema": s(json!({}), &[]) },
+        { "name": "kula_ops", "description": "The swarm operation log on refs/kula/ops: one commit per op (launch, save, commit, handoff, gate, merge, undo), each recording a VIEW – the head of every seat in the run – plus run id and parent op. Use it to see what the team did and to undo to an earlier view.",
+          "inputSchema": s(json!({ "op": { "type": "string", "description": "one op id to fetch instead of the list" }, "limit": { "type": "integer", "description": "max ops (default 20)" } }), &[]) },
+        { "name": "kula_usage", "description": "The usage ledger of a run (args: run, seat optional): day × model buckets with the four token classes, dollars spent, cache hit rate, EWMA burn rate and ETA to the budget line. Reads .kula/runs/<run>.usage.jsonl and de-duplicates by message id at read time.",
+          "inputSchema": s(json!({ "run": { "type": "string", "description": "the run id" }, "seat": { "type": "string", "description": "one seat (team/key); empty means the whole run" } }), &["run"]) },
+        { "name": "kula_events", "description": "A run's scoped activity log: events identified by (run, seat, seq), kinds read/edit/refuse/test/tool/handoff/turn, target = symbol id else path, optional op id and token deltas. The same events /api/runs/{id}/events returns. Replay seeks an offset index, so it is cheap even for long runs.",
+          "inputSchema": s(json!({ "run": { "type": "string", "description": "the run id whose events to read" }, "seat": { "type": "string", "description": "filter to one seat, e.g. team/alice" }, "from": { "type": "integer", "description": "only events with seq >= this (for tails)" }, "limit": { "type": "integer", "description": "max events (default 200)" } }), &["run"]) },
+        { "name": "kula_blame_agents", "description": "Agent attribution for one file (args: path): per line – the symbol it falls in (B1 id), the seat/run/save op that first introduced it (moved lines keep their original owner), the flow containing the symbol, and the dollars of the run attributed to the line (B6 usage). The same data /api/blame/agents returns.",
+          "inputSchema": s(json!({ "path": { "type": "string", "description": "repo-relative file path to blame" } }), &["path"]) },
+        { "name": "kula_changelog", "description": "One run's changes grouped by flow (args: run): each hunk a save introduced – flow, path, seat, op, consecutive line count and the dollars attributed to it. The same data /api/runs/{id}/changelog returns. See kula_ops for run ids.",
+          "inputSchema": s(json!({ "run": { "type": "string", "description": "the run id" } }), &["run"]) },
+        { "name": "kula_seats", "description": "Every seat as a pure function of kula.toml: the merged spec, its rendered folder under .kula/seats/ with hash8, drift against what is on disk, and lint verdicts (8 checks). The same data /api/seats returns.",
+          "inputSchema": s(json!({ "render": { "type": "boolean", "description": "render folders now (default true)" } }), &[]) },
         { "name": "context_pack", "description": "The code you need for a task, not whole files: give symbols, files or a plain-language question; get their definitions plus what they use, who uses them, containers and tests, ranked by graph distance and fitted to a token budget (big bodies shrink to signatures). Use it before reading files.",
           "inputSchema": s(json!({ "targets": { "type": "array", "items": { "type": "string" }, "description": "symbol names, path:name, file paths, or a question" }, "budget": { "type": "integer", "description": "token budget (default 6000)" } }), &["targets"]) },
         { "name": "pre_edit", "description": "Call before changing a symbol: direct callers, total dependents and risk, the tests that reach it through the call graph, files that historically change with it, human notes, and concrete advice.",
@@ -185,7 +201,48 @@ fn call(repo: &Repo, name: &str, a: &Value) -> Result<Value> {
             json!({ "summary": d.summary, "changed": changed })
         }
         "flows" => json!(graph::flows(&st()?, int_arg("limit", 10))?),
-        "flowmap" => json!(graph::flowmap(&st()?, int_arg("limit", 30))?),
+        "flowmap" | "kula_flows" => json!(graph::flowmap(&st()?, int_arg("limit", 60))?),
+        "kula_fence_explain" => {
+            let seat = str_arg("seat");
+            let x = crate::guard::explain(repo, &str_arg("target"), (!seat.is_empty()).then_some(seat.as_str()))
+                .ok_or_else(|| anyhow!("no fence explanation for {}", str_arg("target")))?;
+            json!(x)
+        }
+        "kula_seats" => {
+            let cfg = crate::config::Config::load(&repo.root)?;
+            let specs = crate::config::merge_config(&cfg);
+            let lint = crate::launch::lint(&repo.root, &cfg);
+            let render = a.get("render").and_then(|v| v.as_bool()).unwrap_or(true);
+            let mut rows = vec![];
+            for spec in &specs {
+                let (hash, dir) = if render {
+                    match crate::agent_config::render_seat(&repo.root, spec) {
+                        Ok(d) => (d.hash, d.path),
+                        Err(_) => (String::new(), String::new()),
+                    }
+                } else {
+                    (String::new(), String::new())
+                };
+                let errs: Vec<_> = lint.iter().filter(|e| e.seat == spec.id()).collect();
+                rows.push(json!({
+                    "seat": spec.id(), "team": spec.team, "key": spec.key, "agent": spec.agent,
+                    "workflow": spec.workflow, "budget": spec.budget, "max_parallel": spec.max_parallel,
+                    "hash": hash, "dir": dir,
+                    "lint": errs.iter().map(|e| json!({ "field": e.field, "problem": e.problem })).collect::<Vec<_>>(),
+                    "ok": errs.is_empty(),
+                }));
+            }
+            let drift = if render {
+                crate::agent_config::drift(&repo.root, &specs)?
+                    .into_iter()
+                    .filter(|d| d.drifted)
+                    .map(|d| json!({ "seat": d.seat, "disk_hash": d.disk_hash, "fresh_hash": d.fresh_hash }))
+                    .collect::<Vec<_>>()
+            } else {
+                vec![]
+            };
+            json!({ "seats": rows, "drift": drift })
+        }
         "notes" => {
             let t = str_arg("target");
             let m = crate::meta::load(repo)?;
@@ -199,6 +256,59 @@ fn call(repo: &Repo, name: &str, a: &Value) -> Result<Value> {
         "issues" => {
             let m = crate::meta::load(repo)?;
             json!({ "issues": m.issues, "proposals": m.proposals })
+        }
+        "kula_ops" => {
+            let limit = int_arg("limit", 20);
+            match str_arg("op").as_str() {
+                "" => json!({ "head": crate::ops::head(repo), "ops": crate::ops::ops(repo, limit)? }),
+                id => json!(crate::ops::op(repo, id)?),
+            }
+        }
+        "kula_blame_agents" => {
+            let path = str_arg("path");
+            if path.is_empty() {
+                json!({ "error": "kula_blame_agents needs a path (repo-relative file)" })
+            } else {
+                match crate::attribution::blame_agents(repo, &path) {
+                    Ok(lines) => json!({ "path": path, "lines": lines }),
+                    Err(e) => json!({ "error": format!("{e:#}") }),
+                }
+            }
+        }
+        "kula_changelog" => {
+            let run = str_arg("run");
+            if run.is_empty() {
+                json!({ "error": "kula_changelog needs a run id (see kula_ops or /api/runs for ids)" })
+            } else {
+                match crate::attribution::changelog(repo, &run) {
+                    Ok(changes) => json!({ "run": run, "changes": changes }),
+                    Err(e) => json!({ "error": format!("{e:#}") }),
+                }
+            }
+        }
+        "kula_usage" => {
+            let run = str_arg("run");
+            let seat = str_arg("seat");
+            json!(crate::runs::usage_detail(&repo.kula_dir(), &run, &seat))
+        }
+        "kula_events" => {
+            let run = str_arg("run");
+            if run.is_empty() {
+                json!({ "error": "kula_events needs a run id (see kula_ops or /api/runs for ids)" })
+            } else {
+                let seat = str_arg("seat");
+                let from = int_arg("from", 0) as u64;
+                let limit = int_arg("limit", 500);
+                // The very body the route's poll fallback answers with, so
+                // both doors can never disagree.
+                json!(crate::server::run_events_blocking(
+                    &repo.kula_dir(),
+                    &run,
+                    if seat.is_empty() { None } else { Some(seat.as_str()) },
+                    from,
+                    limit
+                ))
+            }
         }
         "context_pack" => {
             let targets: Vec<String> = a

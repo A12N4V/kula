@@ -318,6 +318,58 @@ async fn flowmap(State(s): State<AppState>, Query(q): Query<HashMap<String, Stri
     blocking(move || Ok(json!(graph::flowmap(&Store::open(&s.repo)?, limit)?))).await
 }
 
+/// B3: why a seat may or may not touch a file or symbol – the rule chain
+/// repo → team → seat, highest wins. Query: `target` (path, `path:name`, or
+/// bare symbol name), optional `seat` (seat name or agent id).
+async fn fence_explain(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let target = q.get("target").cloned().unwrap_or_default();
+    let seat = q.get("seat").cloned().filter(|x| !x.is_empty());
+    blocking(move || {
+        Ok(json!(crate::guard::explain(&s.repo, &target, seat.as_deref()).ok_or_else(|| anyhow!("no fence explanation for {target}"))?))
+    })
+    .await
+}
+
+/// B4: every seat as a pure function of the config – merged spec, rendered
+/// folder (or `drift`), lint verdicts. Same data the MCP tool `kula_seats`
+/// returns. `?render=0` skips re-rendering folders.
+async fn seats(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    blocking(move || {
+        let cfg = crate::config::Config::load(&s.repo.root)?;
+        let specs = crate::config::merge_config(&cfg);
+        let lint = crate::launch::lint(&s.repo.root, &cfg);
+        let mut rows = vec![];
+        for spec in &specs {
+            let (hash, path, drift) = if q.get("render").map(|v| v == "0").unwrap_or(false) {
+                (String::new(), String::new(), false)
+            } else {
+                match crate::agent_config::render_seat(&s.repo.root, spec) {
+                    Ok(d) => (d.hash, d.path, false),
+                    Err(_) => (String::new(), String::new(), true),
+                }
+            };
+            let errs: Vec<&crate::launch::LintError> = lint.iter().filter(|e| e.seat == spec.id()).collect();
+            rows.push(json!({
+                "seat": spec.id(), "team": spec.team, "key": spec.key, "agent": spec.agent,
+                "model": spec.model, "workflow": spec.workflow, "budget": spec.budget,
+                "max_parallel": spec.max_parallel, "hash": hash, "dir": path, "drift": drift,
+                "lint": errs.iter().map(|e| json!({ "field": e.field, "problem": e.problem })).collect::<Vec<_>>(),
+                "ok": errs.is_empty(),
+            }));
+        }
+        let mut drifts = vec![];
+        if !q.get("render").map(|v| v == "0").unwrap_or(false) {
+            drifts = crate::agent_config::drift(&s.repo.root, &specs)?
+                .into_iter()
+                .filter(|d| d.drifted)
+                .map(|d| json!({ "seat": d.seat, "disk_hash": d.disk_hash, "fresh_hash": d.fresh_hash }))
+                .collect::<Vec<_>>();
+        }
+        Ok(json!({ "seats": rows, "drift": drifts }))
+    })
+    .await
+}
+
 /// H.6: the run ledger, read back.
 fn find_run(repo: &Repo, id: &str) -> anyhow::Result<crate::launch::Run> {
     crate::launch::list(repo).into_iter().find(|r| r.id == id).ok_or_else(|| anyhow!("no run {id}"))
@@ -353,6 +405,129 @@ async fn run_detail(State(s): State<AppState>, Path(id): Path<String>) -> ApiRes
 
 async fn run_synopsis(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
     blocking(move || Ok(json!(crate::runs::synopsis(&find_run(&s.repo, &id)?)))).await
+}
+
+/// B5: a run's scoped activity log. `?poll=1&since=` answers once as JSON
+/// (the poll fallback, same pattern as `/api/agents/events`); otherwise it is
+/// a server sent stream that first replays the run's JSONL from `from` and
+/// then tails it. `?seat=` narrows to one seat. Same data `kula_events` reads.
+#[derive(serde::Deserialize)]
+struct RunEventsQ {
+    seat: Option<String>,
+    from: Option<u64>,
+    since: Option<u64>,
+    poll: Option<u8>,
+    limit: Option<usize>,
+}
+
+async fn run_events(State(s): State<AppState>, Path(id): Path<String>, Query(q): Query<RunEventsQ>) -> Response {
+    use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+    let dir = s.repo.kula_dir();
+    let run = id;
+    let limit = q.limit.unwrap_or(500).min(5000);
+    if q.poll == Some(1) {
+        let since = q.since.or(q.from).unwrap_or(0);
+        let ev = tokio::task::spawn_blocking(move || run_events_blocking(&dir, &run, q.seat.as_deref(), since, limit))
+            .await
+            .unwrap_or_else(|e| json!({ "error": e.to_string() }));
+        return Json(ev).into_response();
+    }
+    // SSE: start from `from` (first seq wanted, 0 = all), then tail the file.
+    let seat = q.seat.unwrap_or_default();
+    let from = q.from.unwrap_or(0);
+    type St = (std::path::PathBuf, String, String, u64, u64, bool);
+    let start: St = (dir, run, seat, from, u64::MAX, true);
+    let stream = futures_util::stream::unfold(start, |(dir, run, seat, mut from, mut len, mut first)| async move {
+        loop {
+            let (got, now) = tokio::task::spawn_blocking({
+                let dir = dir.clone();
+                let run = run.clone();
+                let seat = seat.clone();
+                move || {
+                    if seat.is_empty() {
+                        crate::events::read_after(&dir, &run, if len == u64::MAX { 0 } else { len })
+                    } else {
+                        match crate::events::replay(&dir, &run, &seat, from, 500) {
+                            Ok(v) => (v, std::fs::metadata(crate::events::RunLog::path(&dir, &run)).map(|m| m.len()).unwrap_or(0)),
+                            Err(_) => (vec![], 0),
+                        }
+                    }
+                }
+            })
+            .await
+            .unwrap_or((vec![], 0));
+            if now == len && got.is_empty() {
+                if !first {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                }
+                first = false;
+                continue;
+            }
+            first = false;
+            len = now;
+            let mut next = from;
+            let mut out: Vec<SseEvent> = vec![];
+            for e in got {
+                if !seat.is_empty() && e.seat != seat {
+                    continue;
+                }
+                next = next.max(e.seq + 1);
+                out.push(SseEvent::default().id(format!("{}-{}", e.seat, e.seq)).event("kula").json_data(&e).unwrap_or_default());
+            }
+            from = next;
+            if out.is_empty() {
+                continue;
+            }
+            let mut iter = out.into_iter();
+            let head = (iter.next().unwrap_or_default(), (dir, run, seat, from, len, first));
+            let _ = iter; // one event per poll tick keeps the loop simple
+            return Some((Ok::<_, std::convert::Infallible>(head.0), head.1));
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15))).into_response()
+}
+
+/// The poll fallback body, shared with the MCP tool `kula_events`: replay a
+/// seat when one is named, else every seat's events in file order. A run that
+/// has ended gets its log compacted into the ledger on `refs/kula/runs` here
+/// – lazily, and idempotent (the marker makes a repeat a no-op).
+pub(crate) fn run_events_blocking(dir: &std::path::Path, run: &str, seat: Option<&str>, since: u64, limit: usize) -> serde_json::Value {
+    if let Ok(s) = std::fs::read_to_string(std::path::Path::new(dir).join("runs").join(format!("{run}.json"))) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&s) {
+            if v.get("state").and_then(|x| x.as_str()).map(|x| x != "running").unwrap_or(false) {
+                if let Ok(repo) = crate::Repo::discover(dir.parent().unwrap_or(dir)) {
+                    let _ = crate::events::compaction(&repo, dir, run);
+                }
+            }
+        }
+    }
+    let events = match seat.filter(|s| !s.is_empty()) {
+        Some(seat) => crate::events::replay(dir, run, seat, since, limit).unwrap_or_default(),
+        None => crate::events::read_after(dir, run, 0).0.into_iter().filter(|e| e.seq >= since).collect(),
+    };
+    let events = if events.len() > limit { events[events.len() - limit..].to_vec() } else { events };
+    json!({ "run": run, "events": events, "now": crate::events::now_ms() })
+}
+
+// B7: agent attribution – per-line provenance and the flow changelog.
+async fn blame_agents(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let path = q.get("path").cloned().unwrap_or_default();
+    if path.is_empty() {
+        return Err(anyhow::anyhow!("blame needs a path (?path=repo-relative file)").into());
+    }
+    blocking(move || {
+        let lines = crate::attribution::blame_agents(&s.repo, &path)?;
+        Ok(json!({ "path": path, "lines": lines }))
+    })
+    .await
+}
+
+async fn run_changelog(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    blocking(move || {
+        let changes = crate::attribution::changelog(&s.repo, &id)?;
+        Ok(json!({ "run": id, "changes": changes }))
+    })
+    .await
 }
 
 async fn runs_changelog(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -456,11 +631,12 @@ async fn overview(State(s): State<AppState>) -> ApiResult {
             .find(|d| branches.iter().any(|b| !b.remote && b.name == **d))
             .map(|d| d.to_string())
             .unwrap_or_else(|| r.branch());
+        let counts = r.ahead_behind_all(&default);
         let mut local: Vec<Value> = branches
             .iter()
             .filter(|b| !b.remote)
             .map(|b| {
-                let (ahead, behind) = r.ahead_behind(&default, &b.name);
+                let (ahead, behind) = counts.get(&b.name).copied().unwrap_or((0, 0));
                 json!({ "name": b.name, "current": b.current, "time": b.time, "subject": b.subject, "ahead": ahead, "behind": behind, "upstream": b.upstream, "track": b.track })
             })
             .collect();
@@ -650,7 +826,13 @@ async fn git_action(State(s): State<AppState>, Path(action): Path<String>, Json(
             "rebase" => r.run(&["rebase", &name()?])?,
             "cherry_pick" => r.run(&["cherry-pick", &name()?])?,
             "revert" => r.run(&["revert", "--no-edit", &name()?])?,
-            "tag" => match &a.from { Some(f) => { validate_rev(f)?; r.run(&["tag", &name()?, f])? } None => r.run(&["tag", &name()?])? },
+            "tag" => match &a.from {
+                Some(f) => {
+                    validate_rev(f)?;
+                    r.run(&["tag", &name()?, f])?
+                }
+                None => r.run(&["tag", &name()?])?,
+            },
             "fetch" => r.run(&["fetch", "--all", "--prune"])?,
             "pull" => r.run(&["pull", "--ff-only"])?,
             "push" => r.run(&["push", "-u", "origin", "HEAD"])?,
@@ -661,7 +843,8 @@ async fn git_action(State(s): State<AppState>, Path(action): Path<String>, Json(
             },
             "stash_apply" => r.run(&["stash", "apply", &stash_ref(a.name.as_ref())?])?,
             "stash_drop" => r.run(&["stash", "drop", &stash_ref(a.name.as_ref())?])?,
-            "stash_show" => r.run(&["stash", "show", "-p", "--include-untracked", &stash_ref(a.name.as_ref())?])
+            "stash_show" => r
+                .run(&["stash", "show", "-p", "--include-untracked", &stash_ref(a.name.as_ref())?])
                 .or_else(|_| r.run(&["stash", "show", "-p", &stash_ref(a.name.as_ref())?]))?,
             "stash_message" => match a.message.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
                 Some(m) => r.run(&["stash", "push", "-u", "-m", m])?,
@@ -762,6 +945,48 @@ async fn agents_events(State(s): State<AppState>, Query(q): Query<EventsQ>, head
                 since = e.seq;
             }
             q.extend(got);
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15))).into_response()
+}
+
+/// T7: the usage detail of a run (and optionally one seat), read from the
+/// run's usage ledger.
+async fn usage_get(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let dir = s.repo.kula_dir();
+    let run = q.get("run").cloned().unwrap_or_default();
+    let seat = q.get("seat").cloned().unwrap_or_default();
+    blocking(move || Ok(json!(crate::runs::usage_detail(&dir, &run, &seat)))).await
+}
+
+/// T7: the same usage detail as a server sent stream – one event whenever the
+/// run's ledger grows (polled four times a second), then an empty keep.
+async fn usage_live(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> Response {
+    use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+    let dir = s.repo.kula_dir();
+    let run = q.get("run").cloned().unwrap_or_default();
+    let seat = q.get("seat").cloned().unwrap_or_default();
+    type St = (std::path::PathBuf, String, String, u64, bool);
+    let start: St = (dir, run, seat, u64::MAX, true);
+    let stream = futures_util::stream::unfold(start, |(dir, run, seat, mut len, mut first)| async move {
+        loop {
+            if !first {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+            first = false;
+            let now = std::fs::metadata(crate::usage::ledger_path(&dir, &run)).map(|m| m.len()).unwrap_or(0);
+            if now == len {
+                continue;
+            }
+            len = now;
+            let d = dir.clone();
+            let run2 = run.clone();
+            let seat2 = seat.clone();
+            let detail = tokio::task::spawn_blocking(move || crate::runs::usage_detail(&d, &run2, &seat2)).await;
+            if let Ok(detail) = detail {
+                let ev = SseEvent::default().event("usage").json_data(&detail).unwrap_or_default();
+                return Some((Ok::<_, std::convert::Infallible>(ev), (dir, run, seat, len, first)));
+            }
         }
     });
     Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15))).into_response()
@@ -914,7 +1139,10 @@ fn territories(r: &Repo, cfg: &crate::config::Config) -> anyhow::Result<Value> {
         for p in &files {
             *size.entry(area_in(&areas, p)).or_default() += 1;
         }
-        let Some((big, _)) = size.iter().filter(|(a, _)| !done.contains(*a)).max_by_key(|(a, n)| (**n, std::cmp::Reverse((*a).clone()))) else { break };
+        let Some((big, _)) = size.iter().filter(|(a, _)| !done.contains(*a)).max_by_key(|(a, n)| (**n, std::cmp::Reverse((*a).clone())))
+        else {
+            break;
+        };
         let big = big.clone();
         let kids: BTreeSet<String> = files.iter().filter(|p| area_in(&areas, p) == big).filter_map(|p| child(&big, p)).collect();
         done.insert(big.clone());
@@ -974,7 +1202,11 @@ fn recall_for(r: &Repo, target: &str, workflow: &str, scope: &[String]) -> anyho
     let g = crate::guard::Guards::new(&cfg, Some(t))?;
     let got = crate::memory::recall(r, &st, Some(target), None, 24)?;
     // a target is repo, file:<path> or symbol:<path>:<name>
-    let path_of = |t: &str| t.strip_prefix("file:").or_else(|| t.strip_prefix("symbol:").map(|s| s.rsplit_once(':').map(|x| x.0).unwrap_or(s))).map(String::from);
+    let path_of = |t: &str| {
+        t.strip_prefix("file:")
+            .or_else(|| t.strip_prefix("symbol:").map(|s| s.rsplit_once(':').map(|x| x.0).unwrap_or(s)))
+            .map(String::from)
+    };
     let keep: Vec<_> = got.into_iter().filter(|m| path_of(&m.target).map_or(true, |p| g.path(&p).level.readable())).collect();
     Ok(json!({ "recalled": keep }))
 }
@@ -1059,7 +1291,10 @@ async fn agents_action(State(s): State<AppState>, Path(action): Path<String>, Js
                 let cfg = crate::config::Config::load(&r.root)?;
                 let teams = if a.teams.is_empty() { cfg.teams.clone() } else { a.teams.clone() };
                 let seat = teams.iter().filter(|t| a.name.is_empty() || t.name == a.name).find_map(|t| {
-                    t.members.iter().find(|m| !a.agent.is_empty() && (m.name == a.agent || m.agent == a.agent)).map(|m| (t.name.clone(), m.clone()))
+                    t.members
+                        .iter()
+                        .find(|m| !a.agent.is_empty() && (m.name == a.agent || m.agent == a.agent))
+                        .map(|m| (t.name.clone(), m.clone()))
                 });
                 let g = match seat {
                     Some((team, m)) => crate::guard::Guards::for_seat(&cfg, &team, &m, None, None)?,
@@ -1243,6 +1478,31 @@ async fn meta_action(State(s): State<AppState>, Path((kind, action)): Path<(Stri
     .await
 }
 
+/// The issue desk: full drafts, bulk patches, comment edits, deletes and settings.
+async fn issues_action(State(s): State<AppState>, Path(action): Path<String>, Json(b): Json<Value>) -> ApiResult {
+    blocking(move || {
+        let r = &s.repo;
+        let ids: Vec<u64> = serde_json::from_value(b.get("ids").cloned().unwrap_or(json!([])))?;
+        let v = match action.as_str() {
+            "create" => json!(meta::issue_create(r, serde_json::from_value(b)?)?),
+            "patch" => json!(meta::issue_patch(r, &ids, &serde_json::from_value(b.get("patch").cloned().unwrap_or(json!({})))?)?),
+            "comment" => {
+                let id = b["id"].as_u64().ok_or_else(|| anyhow!("no id"))?;
+                let idx = b["index"].as_u64().ok_or_else(|| anyhow!("no index"))? as usize;
+                json!(meta::issue_comment_edit(r, id, idx, b["body"].as_str())?)
+            }
+            "delete" => json!({ "deleted": meta::issue_delete(r, &ids)? }),
+            "config" => {
+                let renames: Vec<(String, String, String)> = serde_json::from_value(b.get("renames").cloned().unwrap_or(json!([])))?;
+                json!(meta::issue_config_save(r, serde_json::from_value(b.get("config").cloned().unwrap_or(json!({})))?, &renames)?)
+            }
+            _ => return Err(anyhow!("unknown issues/{action}")),
+        };
+        Ok(v)
+    })
+    .await
+}
+
 // A1: fence-path verdict endpoint – read-only. The Fences tab asks what one
 // path would get for the task's fences and for each agent's (a team member
 // may sit under a different workflow), without starting anything.
@@ -1373,6 +1633,8 @@ pub fn router(repo: Repo, token: String) -> Router {
         .route("/api/index", post(reindex))
         .route("/api/index/progress", get(index_progress))
         .route("/api/agent/pre_edit/{id}", get(agent_pre_edit))
+        .route("/api/usage", get(usage_get))
+        .route("/api/usage/live", get(usage_live))
         // A1: fence-path verdict endpoint (see the A1 block above).
         .route("/api/agent/guard_path", get(agent_path_verdict))
         .route("/api/agent/verify", get(agent_verify))
@@ -1386,10 +1648,16 @@ pub fn router(repo: Repo, token: String) -> Router {
         .route("/api/impact/{id}", get(impact))
         .route("/api/flows", get(flows))
         .route("/api/flowmap", get(flowmap))
+        .route("/api/fence/explain", get(fence_explain))
+        .route("/api/seats", get(seats))
         .route("/api/runs", get(runs_list))
         .route("/api/runs/{id}", get(run_detail))
         .route("/api/runs/{id}/synopsis", get(run_synopsis))
+        .route("/api/runs/{id}/events", get(run_events))
         .route("/api/changelog", get(runs_changelog))
+        // B7: agent attribution (see the B7 block above).
+        .route("/api/blame/agents", get(blame_agents))
+        .route("/api/runs/{id}/changelog", get(run_changelog))
         .route("/api/deploy", post(deploy))
         .route("/api/schedules", get(schedules))
         .route("/api/schedules/{key}/pause", post(schedule_pause))
@@ -1401,6 +1669,21 @@ pub fn router(repo: Repo, token: String) -> Router {
         .route("/api/git/status", get(git_status))
         .route("/api/git/log", get(git_log))
         .route("/api/git/branches", get(git_branches))
+        .route("/api/git/overview", get(git_overview))
+        .route("/api/store", get(store_summary))
+        .route("/api/store/status", get(store_status))
+        .route("/api/store/log", get(store_log))
+        .route("/api/store/show", get(store_show))
+        .route("/api/store/{action}", post(store_action))
+        .route("/api/ops", get(ops_list))
+        .route("/api/ops/{id}", get(op_detail))
+        .route("/api/ops/undo", post(ops_undo))
+        .route("/api/saves", get(saves_list))
+        .route("/api/extensions/sources", get(ext_sources))
+        .route("/api/extensions/browse", get(ext_browse))
+        .route("/api/extensions/installed", get(ext_installed))
+        .route("/api/extensions/catalog.json", get(ext_export))
+        .route("/api/extensions/{action}", post(ext_action))
         .route("/api/git/diff", get(git_diff))
         .route("/api/git/show/{sha}", get(git_show))
         .route("/api/git/{action}", post(git_action))
@@ -1420,6 +1703,7 @@ pub fn router(repo: Repo, token: String) -> Router {
         .route("/api/kg/export", get(kg_export))
         .route("/api/kg/examples", get(kg_examples))
         .route("/api/meta/{kind}/{action}", post(meta_action))
+        .route("/api/issues/{action}", post(issues_action))
         .fallback(static_file)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -1534,3 +1818,199 @@ async fn k2_mcp_sync(State(s): State<AppState>, Json(a): Json<McpSyncReq>) -> Ap
 }
 
 // K2 route lines live in `router`, marked with the same K2 comment.
+
+// ------------------------------------------------------------------ worktrees, kulastore, extensions
+
+async fn git_overview(State(s): State<AppState>) -> ApiResult {
+    blocking(move || Ok(serde_json::to_value(s.repo.overview()?)?)).await
+}
+
+async fn store_summary(State(s): State<AppState>) -> ApiResult {
+    blocking(move || Ok(serde_json::to_value(crate::kulastore::summary(&s.repo)?)?)).await
+}
+
+async fn store_status(State(s): State<AppState>) -> ApiResult {
+    blocking(move || Ok(json!({ "entries": crate::kulastore::status(&s.repo)? }))).await
+}
+
+async fn store_log(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    blocking(move || {
+        let n = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(40usize).min(400);
+        Ok(json!({ "log": crate::kulastore::log(&s.repo, n)? }))
+    })
+    .await
+}
+
+async fn store_show(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    blocking(move || {
+        let path = q.get("path").cloned().unwrap_or_default();
+        if let Some(r) = q.get("rev") {
+            crate::git::validate_rev(r)?;
+        }
+        Ok(json!({ "path": path, "text": crate::kulastore::show(&s.repo, &path, q.get("rev").map(String::as_str))? }))
+    })
+    .await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct StoreReq {
+    sections: Vec<String>,
+    paths: Vec<String>,
+    message: Option<String>,
+    rev: Option<String>,
+    overwrite: bool,
+    remote: Option<String>,
+}
+
+async fn store_action(State(s): State<AppState>, Path(action): Path<String>, Json(a): Json<StoreReq>) -> ApiResult {
+    blocking(move || {
+        let r = &s.repo;
+        let remote = a.remote.clone().unwrap_or_else(|| "origin".into());
+        if remote.starts_with('-') || remote.contains(char::is_whitespace) {
+            anyhow::bail!("bad remote");
+        }
+        Ok(match action.as_str() {
+            "snapshot" => serde_json::to_value(crate::kulastore::snapshot(r, &a.sections, a.message.as_deref())?)?,
+            "restore" => {
+                if let Some(rev) = &a.rev {
+                    crate::git::validate_rev(rev)?;
+                }
+                serde_json::to_value(crate::kulastore::restore(r, &a.paths, a.rev.as_deref(), a.overwrite)?)?
+            }
+            "push" => json!({ "out": crate::kulastore::push(r, &remote)? }),
+            "pull" => json!({ "out": crate::kulastore::pull(r, &remote)? }),
+            _ => anyhow::bail!("unknown store action {action:?}"),
+        })
+    })
+    .await
+}
+
+async fn ext_sources(State(s): State<AppState>) -> ApiResult {
+    blocking(move || Ok(json!({ "sources": crate::extensions::sources(&s.repo) }))).await
+}
+
+async fn ext_browse(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    blocking(move || {
+        let g = |k: &str| q.get(k).map(String::as_str);
+        let page = crate::extensions::browse(
+            &s.repo,
+            g("source").unwrap_or("store"),
+            g("q").unwrap_or(""),
+            g("kind").filter(|k| !k.is_empty()),
+            g("cursor").filter(|c| !c.is_empty()),
+            g("refresh") == Some("1"),
+        )?;
+        Ok(serde_json::to_value(page)?)
+    })
+    .await
+}
+
+async fn ext_installed(State(s): State<AppState>) -> ApiResult {
+    blocking(move || Ok(json!({ "installed": crate::extensions::installed(&s.repo) }))).await
+}
+
+async fn ext_export(State(s): State<AppState>) -> ApiResult {
+    blocking(move || crate::extensions::export_catalog(&s.repo)).await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ExtReq {
+    entry: Option<crate::extensions::Entry>,
+    draft: Option<crate::extensions::Draft>,
+    kind: String,
+    name: String,
+    spec: String,
+    label: Option<String>,
+    id: String,
+    overwrite: bool,
+}
+
+async fn ext_action(State(s): State<AppState>, Path(action): Path<String>, Json(a): Json<ExtReq>) -> ApiResult {
+    blocking(move || {
+        let r = &s.repo;
+        Ok(match action.as_str() {
+            "install" => serde_json::to_value(crate::extensions::install(
+                r,
+                a.entry.as_ref().ok_or_else(|| anyhow!("entry missing"))?,
+                a.overwrite,
+            )?)?,
+            "uninstall" => json!({ "removed": crate::extensions::uninstall(r, &a.kind, &a.name)? }),
+            "publish" => serde_json::to_value(crate::extensions::publish(r, a.draft.as_ref().ok_or_else(|| anyhow!("draft missing"))?)?)?,
+            "unpublish" => {
+                crate::extensions::unpublish(r, &a.kind, &a.name)?;
+                json!({ "ok": true })
+            }
+            "add-source" => serde_json::to_value(crate::extensions::add_source(r, &a.spec, a.label.as_deref())?)?,
+            "remove-source" => {
+                crate::extensions::remove_source(r, &a.id)?;
+                json!({ "ok": true })
+            }
+            _ => anyhow::bail!("unknown extensions action {action:?}"),
+        })
+    })
+    .await
+}
+
+// –– Swarm op log (B2) ––
+
+/// GET /api/ops – the swarm op log, newest first.
+#[derive(Deserialize)]
+struct OpsQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+async fn ops_list(State(s): State<AppState>, axum::extract::Query(q): axum::extract::Query<OpsQuery>) -> ApiResult {
+    blocking(move || {
+        let limit = q.limit.unwrap_or(50);
+        let mut head = crate::ops::head(&s.repo);
+        let list = crate::ops::ops(&s.repo, limit)?;
+        if head.is_none() {
+            head = list.first().map(|o| o.id.clone());
+        }
+        Ok(json!({ "head": head, "ops": list }))
+    })
+    .await
+}
+
+/// GET /api/ops/{id} – one op and the view it recorded.
+async fn op_detail(State(s): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    blocking(move || Ok(json!(crate::ops::op(&s.repo, &id)?))).await
+}
+
+#[derive(Deserialize)]
+struct UndoBody {
+    /// Op id (or short sha) or save ref `refs/kula/saves/<seat>/<n>`.
+    op: String,
+    /// The run id to record the undo op under (optional).
+    #[serde(default)]
+    run: Option<String>,
+}
+/// POST /api/ops/undo – append an undo op and reset the seats' worktrees.
+async fn ops_undo(State(s): State<AppState>, Json(o): Json<UndoBody>) -> ApiResult {
+    blocking(move || {
+        let run = o.run.unwrap_or_else(|| format!("manual-{}", crate::meta::now()));
+        let op = crate::ops::undo_to(&s.repo, &o.op, &run)?;
+        Ok(json!(op))
+    })
+    .await
+}
+
+/// GET /api/saves?seat= – a seat's autosaves, newest first.
+#[derive(Deserialize)]
+struct SavesQuery {
+    seat: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+async fn saves_list(State(s): State<AppState>, axum::extract::Query(q): axum::extract::Query<SavesQuery>) -> ApiResult {
+    blocking(move || {
+        let list = crate::ops::saves(&s.repo, &q.seat, q.limit.unwrap_or(20))
+            .into_iter()
+            .map(|(refname, commit, tree, time)| json!({ "ref": refname, "commit": commit, "tree": tree, "time": time }))
+            .collect::<Vec<_>>();
+        Ok(json!({ "seat": q.seat, "saves": list }))
+    })
+    .await
+}

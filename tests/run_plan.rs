@@ -67,6 +67,28 @@ fn text(o: &Output) -> String {
 }
 
 #[test]
+fn a_bad_seat_config_stops_the_run_before_anything_starts() {
+    let t = repo();
+    let d = t.path();
+    // A member with no budget: lint must refuse the run before any worktree,
+    // agent or launch op exists.
+    std::fs::write(
+        d.join("kula.toml"),
+        "[[team]]\nname = \"ship\"\nmembers = [\n  { name = \"lead\", agent = \"fake-agent\", scope = [\"a\"] },\n]\n",
+    )
+    .unwrap();
+    write_plan(d, &["a"], "fake-agent", "true", 1);
+    let (o, _) = run(d, &[]);
+    assert!(!o.status.success(), "run must refuse a bad config");
+    let out = text(&o);
+    assert!(out.contains("seat lint failed"), "{out}");
+    assert!(out.contains("ship/lead") && out.contains("budget"), "{out}");
+    // Nothing started: no launch op, no worktree, not even a run directory.
+    assert!(!d.join(".kula/worktrees/t/a").exists(), "no worktree before lint passes");
+    assert!(!d.join(".kula/runs").exists(), "no run recorded when lint refuses");
+}
+
+#[test]
 fn passing_slice_is_committed_on_its_branch() {
     let t = repo();
     let d = t.path();
@@ -381,9 +403,16 @@ fn fence_suggestions_from_a_slice_wait_for_review_in_the_checkout() {
 fn a_run_leaves_a_ledger_with_usage_and_scores() {
     let t = repo();
     let d = t.path();
-    std::fs::write(d.join("kula.toml"), "[[team]]\nname = \"ship\"\nmembers = [\n  { name = \"lead\", agent = \"fake-agent\", memory = \"notes/lead.md\", skills = [\"review\"] },\n]\n").unwrap();
+    std::fs::write(d.join("kula.toml"), "[[team]]\nname = \"ship\"\nmembers = [\n  { name = \"lead\", agent = \"fake-agent\", memory = \"notes/lead.md\", skills = [\"review\"], budget = 100000, max_parallel = 1 },\n]\n").unwrap();
     std::fs::create_dir_all(d.join("notes")).unwrap();
     std::fs::write(d.join("notes/lead.md"), "Prefer small diffs.\n").unwrap();
+    // The skill the seat lists must exist and parse, as lint demands.
+    std::fs::create_dir_all(d.join(".agents/skills/review")).unwrap();
+    std::fs::write(
+        d.join(".agents/skills/review/SKILL.md"),
+        "---\nname: review\ndescription: Review a slice before it passes.\n---\n\nRead the diff.\n",
+    )
+    .unwrap();
     let p = write_plan(d, &["a", "b"], "fake-agent", "true", 2);
     let mut plan: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
     plan["team"] = json!("ship");
@@ -408,7 +437,11 @@ fn a_run_leaves_a_ledger_with_usage_and_scores() {
     assert_eq!(r["usage"]["tokens_in"], 2400, "{r}");
     assert_eq!(r["handoffs"][0], json!({"from": "a", "to": "b"}));
     let a = &r["seats"][0];
-    assert_eq!((a["seat"].as_str(), a["files"].as_u64(), a["added"].as_u64(), a["attempts"].as_u64()), (Some("ship/lead"), Some(1), Some(1), Some(1)), "{a}");
+    assert_eq!(
+        (a["seat"].as_str(), a["files"].as_u64(), a["added"].as_u64(), a["attempts"].as_u64()),
+        (Some("ship/lead"), Some(1), Some(1), Some(1)),
+        "{a}"
+    );
     assert_eq!(a["usage"]["model"], "fake");
     // The changelog reads paths and the kept commit from the ledger, not the slice branch.
     assert_eq!(a["paths"].as_array().map(|v| v.len()), Some(1), "{a}");
@@ -463,7 +496,7 @@ fn scheduled_repo() -> TempDir {
     let t = repo();
     let d = t.path();
     let toml = format!(
-        "[agents.commands]\nfake-agent = [{:?}, \"{{prompt}}\"]\n\n[[team]]\nname = \"core\"\nmembers = [{{ name = \"tidy\", agent = \"fake-agent\", scope = [\"a\"] }}]\n\n[[schedule]]\nname = \"often\"\nteam = \"core\"\ngoal = \"tidy up\"\ncron = \"* * * * *\"\n",
+        "[agents.commands]\nfake-agent = [{:?}, \"{{prompt}}\"]\n\n[[team]]\nname = \"core\"\nmembers = [{{ name = \"tidy\", agent = \"fake-agent\", scope = [\"a\"], budget = 100000, max_parallel = 1 }}]\n\n[[schedule]]\nname = \"often\"\nteam = \"core\"\ngoal = \"tidy up\"\ncron = \"* * * * *\"\n",
         fake()
     );
     std::fs::write(d.join("kula.toml"), toml).unwrap();
@@ -484,7 +517,12 @@ fn a_due_schedule_deploys_its_team_once() {
     assert!(o.status.success(), "{}", text(&o));
     assert!(text(&o).contains("started often"), "{}", text(&o));
     // The run is in the ledger, triggered by the schedule.
-    let runs: Vec<_> = std::fs::read_dir(d.join(".kula/runs")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    let runs: Vec<_> = std::fs::read_dir(d.join(".kula/runs"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
     assert_eq!(runs.len(), 1, "{runs:?}");
     let run: Value = serde_json::from_str(&std::fs::read_to_string(&runs[0]).unwrap()).unwrap();
     assert_eq!(run["trigger"], "schedule", "{run}");

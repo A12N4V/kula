@@ -108,12 +108,13 @@ export default function Ask({ openSymbol }: Nav) {
 
   return (
     <div className="qv qv-ask" data-testid="query-ask">
+      <header className="qv-head">
+        <span className="spacer" />
+        <span className="kq-hint mono">⌘↵</span>
+        <button className="btn sm primary" onClick={() => run()} disabled={busy || !q.trim()}><Icon.play /> Run</button>
+      </header>
       <div className="qv-stack">
-        <Widget area="editor" title="SPARQL" count="read only" className="kq-editor"
-          tools={<>
-            <span className="kq-hint mono">⌘↵</span>
-            <button className="btn sm primary" onClick={() => run()} disabled={busy || !q.trim()}><Icon.play /> Run</button>
-          </>}>
+        <Widget area="editor" title="SPARQL" count="read only" className="kq-editor">
           <textarea ref={area} className="textarea mono kq-text" value={q} spellCheck={false} aria-label="SPARQL query"
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -123,7 +124,7 @@ export default function Ask({ openSymbol }: Nav) {
         </Widget>
         <Widget area="results" title="Results" count={status} className="kq-out">{out}</Widget>
       </div>
-      <Docked label="Query">
+      <Docked label="Query" primary>
         <div className="ct ct-side qv-side" data-testid="query-side">
           <div className="ct-side-head">
             <Seg label="Reference" value={side} set={setSide} opts={[{ id: "examples", label: "Examples" }, { id: "vocabulary", label: "Vocabulary" }]} />
