@@ -102,7 +102,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .menu-item svg, .menu-foot svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
 .menu-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-item.hi, .menu-foot:hover { background: var(--sweep); color: var(--text); }
-.menu-item.on { color: var(--accent); }
+.menu-item.on { color: var(--accent); background: #14110f; }
 .menu-item.on svg { color: var(--accent); }
 .menu-none { margin: 0; padding: 8px; font: 11px var(--mono); color: var(--text-3); }
 /* ---------- commit detail */
