@@ -811,31 +811,6 @@ pub fn save(repo: &Repo, r: &Run) -> anyhow::Result<PathBuf> {
     Ok(p)
 }
 
-/// Every run, newest first: the files in `.kula/runs/`, else the copies in `refs/kula/meta`.
-pub fn list(repo: &Repo) -> Vec<Run> {
-    let mut out: BTreeMap<String, Run> = BTreeMap::new();
-    if let Ok(m) = crate::meta::load(repo) {
-        for v in m.runs {
-            if let Ok(r) = serde_json::from_value::<Run>(v) {
-                out.insert(r.id.clone(), r);
-            }
-        }
-    }
-    if let Ok(rd) = std::fs::read_dir(dir(repo)) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.extension().is_some_and(|x| x == "json") {
-                if let Some(r) = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Run>(&t).ok()) {
-                    out.insert(r.id.clone(), r);
-                }
-            }
-        }
-    }
-    let mut v: Vec<Run> = out.into_values().collect();
-    v.sort_by(|a, b| b.started.cmp(&a.started).then(b.id.cmp(&a.id)));
-    v
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

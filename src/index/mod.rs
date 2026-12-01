@@ -16,53 +16,12 @@ use crate::store::{Edge, Node, Store};
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Parser, QueryCursor};
 
 const MAX_FILE_BYTES: u64 = 1_000_000;
-
-/// Live progress of the stored index build (`run`), polled by the web UI's loader.
-/// Snapshot and worktree builds for contrast views don't report here.
-pub struct Progress {
-    active: AtomicBool,
-    phase: AtomicU8,
-    done: AtomicUsize,
-    total: AtomicUsize,
-    started_ms: AtomicU64,
-}
-
-pub static PROGRESS: Progress = Progress {
-    active: AtomicBool::new(false),
-    phase: AtomicU8::new(0),
-    done: AtomicUsize::new(0),
-    total: AtomicUsize::new(0),
-    started_ms: AtomicU64::new(0),
-};
-
-const PHASES: [&str; 6] = ["idle", "walk", "parse", "link", "cluster", "write"];
-
-impl Progress {
-    fn phase(&self, p: u8, total: usize) {
-        self.phase.store(p, Relaxed);
-        self.done.store(0, Relaxed);
-        self.total.store(total, Relaxed);
-    }
-
-    pub fn json(&self) -> serde_json::Value {
-        let active = self.active.load(Relaxed);
-        let started = self.started_ms.load(Relaxed);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-        serde_json::json!({
-            "active": active,
-            "phase": PHASES[self.phase.load(Relaxed) as usize % PHASES.len()],
-            "done": self.done.load(Relaxed),
-            "total": self.total.load(Relaxed),
-            "elapsed_ms": if active { now.saturating_sub(started) } else { 0 },
-        })
-    }
-}
 
 /// With KULA_TRACE set, prints how long each indexing step took since the last one.
 pub(crate) fn trace(step: &str) {
@@ -71,15 +30,6 @@ pub(crate) fn trace(step: &str) {
         let mut t = m.lock().unwrap_or_else(|e| e.into_inner());
         eprintln!("kula trace {step:<8} {:>8.1} ms", t.elapsed().as_secs_f64() * 1e3);
         *t = Instant::now();
-    }
-}
-
-/// Marks the build finished even if it bails out early.
-struct ProgressGuard;
-impl Drop for ProgressGuard {
-    fn drop(&mut self) {
-        PROGRESS.phase(0, 0);
-        PROGRESS.active.store(false, Relaxed);
     }
 }
 
@@ -824,7 +774,7 @@ fn parse_one(path: &str, lid: &'static str, read: Reader, parser: &mut Parser) -
 }
 
 pub fn build(files: &[(String, Option<&'static str>)], read: Reader) -> Built {
-    build_with(files, read, None, None, true)
+    build_with(files, read, None, true)
 }
 
 /// Cached-parse bridge: `ParsedFile` ⇄ `CachedParse`. `lang` is a `&'static str`
@@ -937,15 +887,11 @@ fn parse_one_cached(
 fn build_with(
     files: &[(String, Option<&'static str>)],
     read: Reader,
-    progress: Option<&'static Progress>,
     cache: Option<(&std::path::Path, Option<&HashMap<String, String>>)>,
     cluster: bool,
 ) -> Built {
     let source: Vec<(String, &'static str)> = files.iter().filter_map(|(p, l)| l.map(|l| (p.clone(), l))).collect();
 
-    if let Some(p) = progress {
-        p.phase(2, source.len());
-    }
     // Warm grammars only when the parse cache is off: on a cache-hit reindex
     // no file parses, and loading grammars (query compilation) was ~200 ms of
     // every warm run for nothing.
@@ -978,9 +924,6 @@ fn build_with(
                         if let Some(pf) = parse_one_cached(path, lid, read, &mut parser, oids, cache_ref) {
                             out.push((i, pf));
                         }
-                        if let Some(p) = progress {
-                            p.done.fetch_add(1, Relaxed);
-                        }
                     }
                 })
             })
@@ -992,9 +935,6 @@ fn build_with(
     let parsed: Vec<ParsedFile> = parsed.into_iter().map(|(_, pf)| pf).collect();
 
     trace("parse");
-    if let Some(p) = progress {
-        p.phase(3, 0);
-    }
     // ---- Build nodes ----------------------------------------------------
     let mut nodes: Vec<Node> = Vec::new();
     let mut edges: Vec<Edge> = Vec::new();
@@ -1257,9 +1197,6 @@ fn build_with(
     crate::layers::apply(&parsed, &sym_ids, files, &read_memo, &mut nodes, &mut edges, &file_id, &mut hashes);
 
     // Communities.
-    if let Some(p) = progress {
-        p.phase(4, 0);
-    }
     // The caller clusters when it has to: run() first checks whether the
     // node+edge structure is unchanged and reuses the live clusters instead.
     let communities = if cluster { crate::graph::detect_communities(&mut nodes, &edges) } else { Vec::new() };
@@ -1270,12 +1207,6 @@ fn build_with(
 
 pub fn run(repo: &Repo, quiet: bool) -> Result<IndexStats> {
     let t0 = Instant::now();
-    PROGRESS.active.store(true, Relaxed);
-    PROGRESS
-        .started_ms
-        .store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0), Relaxed);
-    PROGRESS.phase(1, 0);
-    let _done = ProgressGuard;
     let root = repo.root.clone();
     trace("start");
     let files = walk(&root);
@@ -1287,7 +1218,7 @@ pub fn run(repo: &Repo, quiet: bool) -> Result<IndexStats> {
     }
     let read = |p: &str| std::fs::read_to_string(root.join(p)).ok();
     let oids = crate::cache::blob_oids(&root);
-    let built = build_with(&files, &read, Some(&PROGRESS), Some((root.as_path(), Some(&oids))), false);
+    let built = build_with(&files, &read, Some((root.as_path(), Some(&oids))), false);
     // SCIP edges (when `index.scip` exists) outrank the resolver ladder and
     // the name guesses; the best source wins per edge, disagreements counted.
     let (edges, conflicts) = match crate::index::scip::load(&root) {
@@ -1302,7 +1233,6 @@ pub fn run(repo: &Repo, quiet: bool) -> Result<IndexStats> {
     };
     let Built { mut nodes, communities: _, files: nfiles, parsed, cached, .. } = built;
 
-    PROGRESS.phase(5, 0);
     // A warm reindex of an unchanged tree builds the same node+edge structure;
     // rewriting the whole SQLite file for it was ~110 ms and re-clustering
     // ~95 ms of every warm run. Hash the structure, compare with the live

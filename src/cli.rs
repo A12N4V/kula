@@ -10,7 +10,6 @@ pub(crate) const HELP: &str = "\
 Start
   init         set kula up here: kula.toml, git hooks, MCP + agent hook, CI, first graph
   index        build or rebuild the knowledge graph
-  view         open the web UI (graph, changes, history, agents)
   status       branch, changes and whether the graph is current
   hooks        git hooks that keep the graph current: install | uninstall | status
   doctor       check the environment
@@ -40,6 +39,8 @@ Work with AI agents
   agents       connect Claude Code, Cursor, Codex, Gemini; sync AGENTS.md; suggestions
   workflow     work modes: explore, fix, refactor, tests, docs, autoresearch, your own
   team         agent teams: each agent in its own workflow
+  undo         roll a swarm back to an earlier op or save ref
+  schedule     scheduled team runs: list | tick | watch | pause | resume
   research     autoresearch: an agent improves a metric, kula measures and keeps score
   run          run any agent harness held to kula's fences: kula run -w fix -- aider
   plan         split a goal into module slices: kula plan \"retry uploads\"
@@ -191,21 +192,21 @@ pub(crate) enum Cmd {
         #[arg(required = true)]
         target: String,
     },
+    /// Undo a swarm to an earlier op's view (or a save ref): appends an undo op and resets the seats' worktrees.
+    #[command(after_help = "Examples:\n  kula undo 3f9a2c1  ·  kula undo refs/kula/saves/fix/4 --run r-12")]
+    Undo {
+        /// Op id (or short sha) from kula_ops, or a save ref refs/kula/saves/<seat>/<n>.
+        target: String,
+        /// Run id to record the undo op under (default: manual-<time>).
+        #[arg(long)]
+        run: Option<String>,
+    },
     /// One page for an agent new to this repo: packages, entries, hot spots, warnings.
     #[command(after_help = "Examples:\n  kula brief   ·  kula brief --format json")]
     Brief {
         /// md | json.
         #[arg(long, default_value = "md", value_parser = ["md", "json"])]
         format: String,
-    },
-    /// Open the web UI (graph, changes, history, branches, issues, notes).
-    #[command(after_help = "Examples:\n  kula view   ·  kula view --port 7420 --no-open")]
-    View {
-        #[arg(short, long, default_value_t = 7420)]
-        port: u16,
-        /// Don't open a browser.
-        #[arg(long)]
-        no_open: bool,
     },
     /// Repository overview: branch, changes, index freshness.
     #[command(after_help = "Examples:\n  kula status   ·  kula status --json")]
@@ -371,8 +372,8 @@ pub(crate) enum Cmd {
         #[arg(long)]
         wait: bool,
     },
-    /// The `[[schedule]]` runs: list them, `tick` once, `pause` or `resume` one.
-    #[command(after_help = "Examples:\n  kula schedule  ·  kula schedule tick  ·  kula schedule pause nightly")]
+    /// The `[[schedule]]` runs: list them, `tick` once, `watch` (tick forever), `pause` or `resume` one.
+    #[command(after_help = "Examples:\n  kula schedule  ·  kula schedule tick  ·  kula schedule watch  ·  kula schedule pause nightly")]
     Schedule { action: Option<String>, key: Option<String> },
     /// Merge passing slices into kula/<plan>/integration and gate the result; main is never touched.
     #[command(name = "merge-train", after_help = "Examples:\n  kula merge-train  ·  kula merge-train .kula/plan.json --json")]
@@ -439,15 +440,12 @@ pub(crate) enum Cmd {
     #[command(after_help = "Examples:\n  kula doctor")]
     Doctor,
     /// Free disk space: old `kula run` snapshots, temp files, a compacted store.
-    /// `kula view` does this by itself after the idle timer (Settings → Disk).
-    #[command(
-        after_help = "Examples:\n  kula clean   ·  kula clean --all   ·  kula clean --after 30   ·  kula clean --after 0 (timer off)"
-    )]
+    #[command(after_help = "Examples:\n  kula clean   ·  kula clean --all   ·  kula clean --after 30")]
     Clean {
         /// Remove every kept run, not only those older than the timer
         #[arg(long)]
         all: bool,
-        /// Set the idle timer in minutes (0 turns auto-clean off) and exit
+        /// Set the age in minutes after which kept runs are dropped (0: all of them) and exit
         #[arg(long, value_name = "MIN")]
         after: Option<u32>,
         /// Show what would go without removing anything

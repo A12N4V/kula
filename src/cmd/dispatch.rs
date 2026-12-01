@@ -6,9 +6,9 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
     let Some(cmd) = cli.cmd else {
         println!("{}", banner());
         println!(
-            "  {} build the graph      {} open the UI      {} all commands\n",
+            "  {} build the graph      {} blast radius      {} all commands\n",
             bold("kula index"),
-            bold("kula view"),
+            bold("kula impact <sym>"),
             bold("kula --help")
         );
         return Ok(());
@@ -162,19 +162,22 @@ pub(crate) fn run(cli: Cli) -> Result<()> {
                 }
             }
         },
-        Cmd::View { port, no_open } => {
-            // A missing graph is built by the server itself, behind the UI's progress loader.
-            server::serve(repo, port, !no_open)?;
+        Cmd::Undo { target, run } => {
+            let run = run.unwrap_or_else(|| format!("manual-{}", meta::now()));
+            let op = ops::undo_to(&repo, &target, &run)?;
+            if json {
+                out(&op);
+            } else {
+                println!("{} undo to {} · op {}", green("✓"), op.undo_of, op.id);
+            }
         }
         Cmd::Clean { all, after, dry_run } => {
             if let Some(m) = after {
                 let p = clean::set_policy(&repo, clean::Policy { after_min: m })?;
                 if json {
                     println!("{}", serde_json::to_string(&p)?);
-                } else if p.after_min == 0 {
-                    println!("auto-clean off");
                 } else {
-                    println!("auto-clean after {} min idle", p.after_min);
+                    println!("kula clean drops kept runs older than {} min", p.after_min);
                 }
                 return Ok(());
             }

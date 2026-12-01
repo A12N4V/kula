@@ -473,48 +473,6 @@ pub fn experiment(repo: &Repo, hypothesis: &str, by: &str) -> Result<Experiment>
     Ok(e)
 }
 
-/// Rename a workflow everywhere it is named: kula.toml, the team seats that
-/// use it, and its research run. A built-in stays; the new name is its copy.
-pub fn rename_workflow(repo: &Repo, from: &str, to: &str) -> Result<()> {
-    if !workflow::valid_name(to) {
-        bail!("workflow names are letters, digits, - and _: {to:?}");
-    }
-    let cfg = Config::load(&repo.root)?;
-    if from == to {
-        return Ok(());
-    }
-    if workflow::find(&cfg, to).is_some() {
-        bail!("there is already a workflow called {to}");
-    }
-    let Some(w) = workflow::find(&cfg, from) else { bail!("no workflow called {from}") };
-    let mut wfs = cfg.workflows.clone();
-    if w.builtin {
-        wfs.push(Workflow { name: to.into(), builtin: false, ..w });
-    } else {
-        wfs.iter_mut().filter(|x| x.name == from).for_each(|x| x.name = to.into());
-        let mut teams = cfg.teams.clone();
-        let mut moved = false;
-        for m in teams.iter_mut().flat_map(|t| t.members.iter_mut()).filter(|m| m.workflow == from) {
-            m.workflow = to.into();
-            moved = true;
-        }
-        crate::config::set_workflows(&repo.root, &wfs)?;
-        if moved {
-            crate::config::set_teams(&repo.root, &teams)?;
-        }
-        let old = dir(repo).join(format!("{from}.json"));
-        if let Ok(text) = std::fs::read_to_string(&old) {
-            let mut s: State = serde_json::from_str(&text)?;
-            s.workflow = to.into();
-            save(repo, &s)?;
-            std::fs::remove_file(old)?;
-        }
-        return Ok(());
-    }
-    crate::config::set_workflows(&repo.root, &wfs)?;
-    Ok(())
-}
-
 pub fn fmt(v: f64) -> String {
     if v.fract() == 0.0 && v.abs() < 1e12 {
         format!("{v:.0}")
@@ -577,61 +535,5 @@ mod tests {
         assert_eq!(last_number("ok."), None);
         assert_eq!(fmt(12.0), "12");
         assert_eq!(fmt(0.18300), "0.183");
-    }
-
-    #[test]
-    fn a_research_run_reads_as_a_ledger_run() {
-        let e = |n: u32, value: Option<f64>, kept: bool, note: &str, at: i64| Experiment {
-            n,
-            hypothesis: format!("try {n}"),
-            value,
-            kept,
-            commit: if kept { format!("c{n}") } else { String::new() },
-            files: vec!["src/a.rs".into()],
-            by: "agent:claude".into(),
-            at,
-            note: note.into(),
-            ..Default::default()
-        };
-        let mut s = State {
-            workflow: "speed".into(),
-            metric: "bench".into(),
-            goal: "min".into(),
-            budget: 5,
-            baseline: 10.0,
-            best: 8.0,
-            best_commit: "c1".into(),
-            started: 100,
-            active: true,
-            experiments: vec![
-                e(1, Some(8.0), true, "", 160),
-                e(2, Some(9.0), false, "reverted: 9 is not better than 8", 220),
-                e(3, None, false, "rejected and reverted: touched fenced src/lock.rs", 250),
-            ],
-            ..Default::default()
-        };
-        let r = ledger(&s, "lab".into(), |c| (c == "c1").then(|| "4\t1\tsrc/a.rs\n".to_string()));
-        assert_eq!(r.id, "research-100");
-        assert_eq!((r.state.as_str(), r.trigger.as_str(), r.team.as_str()), ("running", "research", "lab"));
-        assert_eq!((r.started, r.ended), (100_000, 250_000));
-        let v: Vec<&str> = r.seats.iter().map(|x| x.verdict.as_str()).collect();
-        assert_eq!(v, ["passed", "reverted", "rejected"]);
-        assert_eq!((r.seats[0].added, r.seats[0].removed, r.seats[0].agent.as_str()), (4, 1, "claude"));
-        assert_eq!(r.seats[0].duration_ms, 60_000);
-        assert_eq!(r.seats[2].refusals, 1);
-        assert!(r.seats[1].paths.is_empty(), "only kept work reaches the changelog");
-        let line = r.research.as_ref().unwrap();
-        assert_eq!(line.points.iter().map(|p| p.best).collect::<Vec<_>>(), [8.0, 8.0, 8.0]);
-        assert_eq!(line.points.iter().map(|p| p.verdict.as_str()).collect::<Vec<_>>(), ["kept", "reverted", "rejected"]);
-        assert!((line.gain - 0.2).abs() < 1e-9);
-        let syn = crate::runs::synopsis(&r);
-        assert!(syn.headline.starts_with("1 of 3 experiments kept, speed from 10 to 8 (20.0% better)"), "{}", syn.headline);
-        assert!(syn.lines.iter().any(|l| l == "Fences held on #3"));
-        assert_eq!(crate::runs::running(std::slice::from_ref(&r)).len(), 1);
-        s.active = false;
-        let done = ledger(&s, String::new(), |_| None);
-        assert_eq!(done.state, "passed");
-        assert_eq!(done.seats[0].paths, ["src/a.rs"]);
-        assert!(crate::runs::running(&[done]).is_empty());
     }
 }

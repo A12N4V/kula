@@ -115,8 +115,8 @@ impl Store {
     /// Fresh database for a full (re)index, built beside the live one. Nothing
     /// reads it until `publish` swaps it in with one rename, so a running server's
     /// open connections never see a half-written or vanishing file. (Deleting the
-    /// live WAL's -shm under open readers is what used to crash `kula view` with a
-    /// bus error when it reindexed.)
+    /// live WAL's -shm under open readers is what used to crash a long-lived reader
+    /// with a bus error when it reindexed.)
     pub fn create(repo: &Repo) -> Result<Store> {
         static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let dir = repo.kula_dir();

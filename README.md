@@ -26,7 +26,6 @@
   <a href="#sixty-seconds">60 seconds</a> ·
   <a href="#why-kula">Why</a> ·
   <a href="#for-ai-agents">Agents</a> ·
-  <a href="#the-ui">UI</a> ·
   <a href="#commands">Commands</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/">Docs</a>
@@ -37,11 +36,8 @@
 ```sh
 curl -fsSL https://raw.githubusercontent.com/A12N4V/kula/main/scripts/install.sh | sh
 cd your-repo && kula init        # kula.toml, git hooks, agents connected, first graph
-kula view                        # the map, at http://localhost:7420
+kula impact parseConfig          # what breaks if I change this?
 ```
-
-<p align="center"><img src="docs/assets/promo.gif" alt="Cursor tries three ways round kula's fences (an edit, sed, ending the task) and is refused each time, then bumps the version" width="100%"></p>
-<p align="center"><sub>Cursor, inside the <a href="docs/assets/promo.mp4">two-minute launch film</a>. Watch it with sound. Made in <a href="promo/">promo/</a> from the real app and a real Claude Code + Cursor session: Remotion, an original score, three voices.</sub></p>
 
 ## Why kula
 
@@ -68,7 +64,7 @@ Kula is the one place where those meet, because they all need the same thing: a 
 
 ## Install
 
-One binary with the web UI embedded. The only runtime dependency is `git`.
+One binary. The only runtime dependency is `git`.
 
 | | command | status |
 |---|---|---|
@@ -77,7 +73,7 @@ One binary with the web UI embedded. The only runtime dependency is `git`.
 | **apt** (Debian, Ubuntu) | `sudo apt install kula`, after adding the signed repository (below) | live |
 | **nix** | `nix run github:A12N4V/kula` · `nix profile install github:A12N4V/kula` | live |
 | **binaries** | macOS (arm64, x64), Linux (x64, arm64), Windows (x64) and `.deb` on [Releases](../../releases) | live |
-| **source** | `git clone https://github.com/A12N4V/kula && cd kula && pnpm -C web install && pnpm -C web build && cargo install --path .` | live |
+| **source** | `git clone https://github.com/A12N4V/kula && cd kula && cargo install --path .` | live |
 | **npm · pnpm · bun** | `npm i -g @kula-cli/kula` · `pnpm add -g @kula-cli/kula` · `bunx @kula-cli/kula` | live |
 | **pip · uv · pipx** | `pip install kula` · `uv tool install kula` · `pipx install kula` | live |
 | **cargo** | `cargo install kula` | live – builds from source; needs Rust |
@@ -98,7 +94,6 @@ sudo apt update && sudo apt install kula
 ```bash
 cd your-repo
 kula init                          # kula.toml · git hooks · agents connected · first graph
-kula view                          # graph + git UI → http://localhost:7420
 kula impact parseConfig            # what breaks if I change this?
 kula graph-diff main WORKTREE      # what my uncommitted work does to the architecture
 kula graph isolate src/auth/** --save auth   # one part of the code, who calls in, what it calls out
@@ -260,7 +255,6 @@ flowchart LR
     V --> R[kula run<br/>any harness, held for the run]
     V --> E[verify_edit<br/>reports what slipped]
     V --> C[kula check<br/>fails the branch in CI]
-    V --> U[UI<br/>fences on the graph]
 ```
 
 The strongest level wins: `hidden > locked > scope > review > open`, so a task can narrow what kula.toml allows, never widen it. Likely secrets are hidden by default. Agents can **suggest** a fence or a workflow over MCP; only a person accepts it into kula.toml.
@@ -303,77 +297,17 @@ The full model (levels, the hook protocol per agent, recall ranking, the brief) 
 
 <img src="docs/assets/divider.svg" width="100%" alt="">
 
-## The UI
-
-`kula view` serves a local app at **localhost:7420**: loopback only, with a per-session token.
-
-<table>
-<tr><td colspan="2">
-<img src="docs/assets/ui-agents.png" alt="Agents overview">
-<p align="center"><b>Agents.</b> The task and its workflow, the agent loop with the fence gate, the workflow's steps, and everything agents left for a person: suggestions to accept, stale memories to confirm, briefs that fell behind kula.toml.</p>
-</td></tr>
-<tr>
-<td width="50%"><img src="docs/assets/ui-agents-workflows.png" alt="Workflows editor"><p align="center"><b>Workflows.</b> Built-ins and your own. Fences as chips with autofill, steps in order, memory as a switch. Saving writes <code>kula.toml</code>.</p></td>
-<td width="50%"><img src="docs/assets/ui-workflow-preview.png" alt="Workflow preview on the graph"><p align="center"><b>Preview a workflow.</b> What <code>refactor</code> would fence, drawn on the graph before anything starts: tests locked, lockfiles for review.</p></td>
-</tr>
-<tr>
-<td><img src="docs/assets/ui-agents-fences.png" alt="Fences editor"><p align="center"><b>Fences.</b> Every <code>[[guard]]</code>, editable in place; agents' suggestions to accept; what's fenced right now and by which rule.</p></td>
-<td><img src="docs/assets/ui-agents-memory.png" alt="Memory"><p align="center"><b>Memory.</b> Rewrite, retarget, mark stale, confirm or forget any memory. Stale ones first.</p></td>
-</tr>
-<tr>
-<td><img src="docs/assets/ui-agents-docs.png" alt="Docs agents read"><p align="center"><b>Docs.</b> AGENTS.md, CLAUDE.md and the docs each workflow points at, edited in place; the generated brief kept in sync.</p></td>
-<td><img src="docs/assets/ui-agents-connect.png" alt="Connect agents"><p align="center"><b>Connect.</b> One click per agent, in its own config format. Anything else speaks MCP.</p></td>
-</tr>
-<tr><td colspan="2">
-<img src="docs/assets/ui-graph.png" alt="Graph view">
-<p align="center"><b>Graph.</b> Every function, class and file. Each directory settles into its own territory; the most connected symbols become tiles that carry their kind. Right-click a symbol for its actions, <kbd>⇧</kbd>-click another to light the shortest path, <kbd>f</kbd> for fences. WebGL, so thousands of nodes stay smooth.</p>
-</td></tr>
-<tr><td colspan="2">
-<img src="docs/assets/ui-contrast.png" alt="Contrast view">
-<p align="center"><b>Contrast.</b> Any two branches, tags, commits or your working tree, as an overlay, side by side, or a report. Changed symbols become tiles marked <code>+</code> <code>−</code> <code>~</code>; their neighbours stay lit.</p>
-</td></tr>
-<tr>
-<td><img src="docs/assets/ui-impact.png" alt="Impact"><p align="center"><b>Impact.</b> The blast radius of any symbol, shaded by depth and graded by risk.</p></td>
-<td><img src="docs/assets/ui-fences.png" alt="Fences on the graph"><p align="center"><b>Fences.</b> Locked and hidden code in colour, the task's scope lit, the rest receding.</p></td>
-</tr>
-<tr>
-<td><img src="docs/assets/ui-overview.png" alt="Overview"><p align="center"><b>Overview.</b> Proposals by risk, issues, branches, hotspots, and a directory coupling matrix with loops marked.</p></td>
-<td><img src="docs/assets/ui-autofill.png" alt="Notes autofill"><p align="center"><b>Autofill.</b> Notes and memories offer what you were just looking at: the symbol, its file, its siblings. <kbd>Tab</kbd> takes the completion; <code>[[</code> links a symbol.</p></td>
-</tr>
-<tr>
-<td><img src="docs/assets/ui-query.png" alt="Query"><p align="center"><b>Query.</b> SPARQL over the graph, with examples and the vocabulary beside it; results open in the map.</p></td>
-<td><img src="docs/assets/ui-console.png" alt="Console"><p align="center"><b>Console.</b> A terminal that runs kula itself: its commands and every git command – in tabs.</p></td>
-</tr>
-<tr>
-<td><img src="docs/assets/ui-proposal.png" alt="Proposals"><p align="center"><b>Proposals.</b> Pull requests that live in your repo: thread, graph impact, merge.</p></td>
-<td><img src="docs/assets/ui-history.png" alt="History"><p align="center"><b>History.</b> Every branch as lanes. Contrast any commit with its parent, cherry-pick, revert, tag.</p></td>
-</tr>
-</table>
-
-<details>
-<summary><b>More of the UI</b>: split view, report, changes, compare, issues, notes, the opening</summary>
-
-| | |
-|---|---|
-| <img src="docs/assets/ui-split.png" alt="Side by side"> | <img src="docs/assets/ui-report.png" alt="Report"> |
-| <img src="docs/assets/ui-changes.png" alt="Changes"> | <img src="docs/assets/ui-compare.png" alt="Compare"> |
-| <img src="docs/assets/ui-issues.png" alt="Issues"> | <img src="docs/assets/ui-notes.png" alt="Notes"> |
-| <img src="docs/assets/ui-opening.png" alt="Opening"> | |
-</details>
-
-**Getting around:** <kbd>⌘K</kbd> searches everything (`#` issues, `@` branches, `>` commands); <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd>, <kbd>a</kbd>, <kbd>q</kbd> switch views; <kbd>⌥←</kbd> <kbd>⌥→</kbd> and the browser's back and forward walk through views and tabs; <kbd>[</kbd> <kbd>]</kbd> through inspected symbols; <kbd>?</kbd> lists every shortcut. Every place has a shareable URL: `#graph/<id>/impact`, `#graph/fences/refactor`, `#agents/memory`, `#issues/3`.
-
 ## Commands
 
 Kula is a **superset of git**: anything it doesn't know goes straight to `git`, so `kula rebase -i`, `kula bisect` and `kula lfs pull` all work. Every graph command takes `--json`; `-C <path>` works like git's.
 
 | | |
 |---|---|
-| **start** | `init` · `index` · `view` · `status` · `lang list\|add\|remove` · `hooks install\|uninstall\|status` · `doctor` |
+| **start** | `init` · `index` · `status` · `lang list\|add\|remove` · `hooks install\|uninstall\|status` · `doctor` |
 | **explore** | `query` · `context` · `impact [--down]` · `trace` · `flows` · `clusters` · `graph isolate\|scopes\|forget` · `deps` · `kg export\|sparql\|examples` |
 | **review** | `lg` · `compare` · `graph-diff` · `check [--md]` |
 | **agents** | `agents status\|connect\|sync\|brief\|suggestions\|accept\|dismiss` · `workflow list\|show\|install\|prompt` · `task start [-w]\|show\|done` · `guard list\|check\|hook\|commit` · `memory add\|recall\|edit\|stale\|confirm\|rm` · `pack` · `before` · `verify` · `mcp` |
-| **enforce & research** | `run -w <workflow> -- <agent>` · `team save\|start\|stop\|list` · `research init\|start\|try\|status\|stop` |
+| **enforce & research** | `run -w <workflow> -- <agent>` · `team save\|start\|stop\|list` · `undo <op>` · `schedule list\|tick\|watch\|pause\|resume` · `research init\|start\|try\|status\|stop` |
 | **collaborate** | `issue` · `pr` · `note` · `sync` |
 
 The full reference, `kula.toml` and CI are in [docs/CLI.md](docs/CLI.md).
@@ -414,19 +348,18 @@ flowchart LR
     TOML --> GU
     G & GU & KG --> CLI[CLI]
     G & GU & KG --> MCP[MCP · hooks]
-    G & GU & KG --> UI[web UI]
     CLI -->|everything else| GITBIN[git]
 ```
 
 - **Indexing.** Files are walked in parallel (respecting `.gitignore`) and parsed with tree-sitter. **11 languages are built in** – TypeScript/TSX, JavaScript/JSX, Python, Rust, Go, Java, C, C++, C#, Ruby and PHP, plus the script blocks of Vue, Svelte and Astro – and **173 more come as language packs** via `kula lang add` (`kula lang add --detected` installs whatever the repository contains). A pack is the grammar as a native library, downloaded from this project's GitHub release and checked against its sha256 manifest, or compiled locally with `--build`; the binary stays at 28 MB. 130 packs extract definitions, calls and imports, 28 definitions and calls, 15 definitions only – measured on each grammar's own test corpus; the full table is in [docs/LANGUAGES.md](docs/LANGUAGES.md). Packs are 0.07–4.3 MB each on a measured sample of ten (173 packs ≈ 175–350 MB per platform, extrapolated from that sample); `kula lang remove <id>` deletes one. Packs are built for macOS and Linux (x86_64 and ARM); on Windows the 11 built-in languages are what you get for now. Calls resolve to the same file, then imported files, then a name match in the same language family (up to 3 candidates). The linker is name-based, not type-aware: each call edge is tagged `inferred` (a unique name match) or `guessed` (one of several), and `kula impact --min-confidence inferred` drops the guesses; a stoplist keeps `.get()` and `.map()` from wiring everything together. Clusters come from weighted label propagation.
 - **Any revision, without a checkout.** A revision's graph is built from git objects (`git ls-tree` and one `git cat-file --batch`) and cached per commit. Symbols match across revisions by kind, path, container and name, and compare by a hash of their source.
-- **Storage.** `.kula/graph.db` (SQLite and FTS5) is git-ignored, built beside the live file and swapped in with one rename, so a running `kula view` never reads a half-built graph. It reindexes in the background whenever `HEAD` moves.
-- **Cleans up after itself.** Once `kula view` sits idle (15 min by default), it drops old `kula run` copies, temp files and cached graphs, and compacts the store. Change the timer in Settings → Disk or with `kula clean --after 30` (`0` turns it off); `kula clean` runs a pass now.
+- **Storage.** `.kula/graph.db` (SQLite and FTS5) is git-ignored, built beside the live file and swapped in with one rename, so a running `kula mcp` never reads a half-built graph. The git hooks reindex it whenever `HEAD` moves.
+- **Cleans up after itself.** `kula clean` drops `kula run` copies older than the policy age (15 min by default; `kula clean --after 30` changes it), deletes temp files and cached graphs, and compacts the store.
 - **Metadata in git.** Issues, proposals, notes and memories are one JSON document committed onto `refs/kula/meta`: full history, nothing touches your branches, `kula share` publishes it (with the agent setup on `refs/kula/setup`) and `kula sync` pulls it; nothing is pushed until you share.
 - **Git itself** is never reimplemented: kula shells out to `git`, so hooks, signing, credential helpers and LFS keep working.
-- **Security.** The UI listens on `127.0.0.1`, rejects foreign `Host` headers (DNS rebinding), requires a per-session token on every call, and validates revisions so they can't be read as options.
+- **Security.** There is no network listener: kula talks to agents over MCP on stdio and to you through the CLI, and it validates revisions so they can't be read as options.
 
-The internals (resolution, the store, risk, the meta ref, the API) are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The internals (resolution, the store, risk, the meta ref, MCP) are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Docs
 
@@ -436,30 +369,25 @@ The internals (resolution, the store, risk, the meta ref, the API) are in [docs/
 | [docs/AGENTS.md](docs/AGENTS.md) | workflows, fences, tasks, memory, the brief, suggestions, the hook per agent, every MCP tool |
 | [docs/LANGUAGES.md](docs/LANGUAGES.md) | built-in languages, language packs, and what each of the 173 packs extracts |
 | [docs/KNOWLEDGE-GRAPH.md](docs/KNOWLEDGE-GRAPH.md) | the RDF vocabulary, IRIs, SPARQL examples, result shapes |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | indexing, resolution, storage, contrast, risk, the meta ref, the HTTP API, tests |
-| [promo/](promo/) | the launch film: score, voiceover, capture, and the Remotion edit |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | indexing, resolution, storage, contrast, risk, the meta ref, MCP, tests |
 
 ## Development
 
 ```bash
-pnpm -C web install && pnpm -C web build   # UI → web/dist (embedded in release builds)
-cargo run -- view                           # run against this repo
+cargo run -- status                         # run against this repo
 ./scripts/test.sh                           # everything CI runs; --quick skips packaging
-pnpm -C web test:ui                         # Playwright: desktop, tablet and phone, against this repo and a seeded fixture
 ```
 
 | stage | checks |
 |---|---|
-| `web` | pnpm install · TypeScript · Vite production build |
 | `rust` | rustfmt · clippy `-D warnings` · unit tests · end-to-end CLI tests against a polyglot fixture |
-| `e2e` | a real `kula view`: token and Host guards, the API, staging and committing over HTTP, agents and SPARQL |
 | `pkg` | release build · npm launcher · pip wheel · crate contents · Homebrew formula · installer · nix flake |
 
 **Releasing:** push a `vX.Y.Z` tag. [`release.yml`](.github/workflows/release.yml) builds five targets and publishes the GitHub release, `.deb` packages and the apt repository, PyPI wheels, npm packages, the crate and the Homebrew formula.
 
 ## Roadmap
 
-- Incremental re-indexing on file change (`kula view --watch`)
+- Incremental re-indexing on file change (`kula index --watch`)
 - Language packs for Windows
 - Two-way sync with GitHub and GitLab issues and pull requests
 - Time-travel: scrub through history and watch the architecture change
@@ -470,7 +398,7 @@ Kula takes contributions through GitHub issues and pull requests.
 
 - **Bugs and ideas:** [open an issue](https://github.com/A12N4V/kula/issues/new). For a bug, include `kula --version`, your OS, what you ran and what happened; for a wrong graph edge or a fence that let a write through, a small repository or a one-line reproducer is ideal.
 - **Pull requests:** for anything beyond a small fix, open an issue first so the approach can be agreed before you write it. Then fork, branch from `main`, and open a [pull request](https://github.com/A12N4V/kula/pulls) that says what changed and how you checked it.
-- **Before you push:** `./scripts/test.sh` must pass (it is what CI runs), and UI changes should pass `pnpm -C web test:ui`. Keep commits focused, and add a test for any behaviour you change.
+- **Before you push:** `./scripts/test.sh` must pass (it is what CI runs). Keep commits focused, and add a test for any behaviour you change.
 - **New languages:** most languages arrive as packs; see [docs/LANGUAGES.md](docs/LANGUAGES.md) for how a pack is defined and built with `scripts/build-langpacks.sh`.
 
 By contributing you agree that your work is released under the [MIT licence](LICENSE).

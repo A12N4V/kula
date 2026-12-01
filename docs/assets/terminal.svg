@@ -35,6 +35,6 @@
     <text x="24" y="360" class="l a9">  <tspan class="g">3</tspan> ahead · <tspan class="r">0</tspan> behind · 2 files · 4 symbols touched · risk <tspan class="y">● medium</tspan></text>
     <text x="24" y="384" class="l a9">  <tspan class="y">M</tspan> src/util/crypto.ts   <tspan class="d">→ salt, hashToken</tspan></text>
     <text x="24" y="408" class="l a10">  <tspan class="c">ripples into</tspan> <tspan class="d">(11 dependents)</tspan>  handleLogin · refresh · …</text>
-    <text x="24" y="444" class="l a11"><tspan class="p">❯</tspan> <tspan class="c">kula view</tspan>  <tspan class="d"># graph + git UI → http://localhost:7420</tspan><tspan class="cur">▍</tspan></text>
+    <text x="24" y="444" class="l a11"><tspan class="p">❯</tspan> <tspan class="c">kula check</tspan>  <tspan class="d"># the CI gate, before you push</tspan><tspan class="cur">▍</tspan></text>
   </g>
 </svg>

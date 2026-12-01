@@ -33,5 +33,5 @@ cd - >/dev/null
 gpg --export "$key" > "$out/kula.gpg"
 # The docs site at the root, the apt repository under it.
 [ "$(cd site && pwd -P)" = "$(cd "$out" && pwd -P)" ] || cp -R site/. "$out/"
-mkdir -p "$out/assets" && cp docs/assets/*.svg docs/assets/*.png "$out/assets/"
+mkdir -p "$out/assets" && cp docs/assets/*.svg "$out/assets/"
 echo "apt repository ready in $repo (key $key)"

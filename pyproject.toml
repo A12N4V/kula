@@ -25,5 +25,3 @@ Repository = "https://github.com/A12N4V/kula"
 [tool.maturin]
 bindings = "bin"
 strip = true
-# The embedded UI must exist before building: `pnpm -C web build`.
-include = [{ path = "web/dist/**/*", format = "sdist" }]

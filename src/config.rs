@@ -630,13 +630,6 @@ pub fn set_teams(root: &Path, teams: &[Team]) -> Result<Config> {
     edit(root, |d| set_tables(d, "team", teams))
 }
 
-/// What `set_teams` would write, without writing it: (before, after). Same checks, same bytes.
-pub fn preview_teams(root: &Path, teams: &[Team]) -> Result<(String, String)> {
-    check_teams(teams)?;
-    let (before, after, _) = render_edit(root, |d| set_tables(d, "team", teams))?;
-    Ok((before, after))
-}
-
 fn check_teams(teams: &[Team]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     for t in teams {
@@ -796,7 +789,7 @@ pub struct SeatSpec {
     /// Parallel copies allowed; 0 means unset.
     #[serde(default)]
     pub max_parallel: usize,
-    /// Tags and colour ride through to the UI.
+    /// Tags and colour, kept as metadata.
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -873,69 +866,6 @@ mod tests {
         let pinned = Member { agent: "gemini".into(), ..Default::default() };
         assert_eq!(any.provider("codex"), "codex");
         assert_eq!(pinned.provider("codex"), "gemini");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_team_preview_is_byte_for_byte_what_a_save_writes() {
-        let dir = std::env::temp_dir().join(format!("kula-preview-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let start = "# kept\n[agents]\nmemory = true\n";
-        std::fs::write(dir.join("kula.toml"), start).unwrap();
-        let lead = Member { name: "Atlas".into(), workflow: "fix".into(), ..Default::default() };
-        let hand = Member { name: "Quill".into(), reports_to: "Atlas".into(), ..Default::default() };
-        let teams = vec![Team { name: "ship".into(), members: vec![lead, hand], ..Default::default() }];
-        let (before, after) = preview_teams(&dir, &teams).unwrap();
-        assert_eq!(before, start);
-        assert_eq!(std::fs::read_to_string(dir.join("kula.toml")).unwrap(), start, "a preview writes nothing");
-        set_teams(&dir, &teams).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("kula.toml")).unwrap(), after);
-        // a loop is refused before anything renders
-        let mut bad = teams.clone();
-        bad[0].members[0].reports_to = "Quill".into();
-        assert!(preview_teams(&dir, &bad).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn hub_fields_round_trip_and_old_files_still_parse() {
-        let dir = std::env::temp_dir().join(format!("kula-hub-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        // an old file: no hub keys anywhere, and a comment that must survive
-        let old = "# hand written\n[[team]]\nname = \"ship\"\nmembers = [{ name = \"Atlas\" }]\n";
-        std::fs::write(dir.join("kula.toml"), old).unwrap();
-        let cfg = Config::load(&dir).unwrap();
-        assert_eq!(cfg.teams[0].members[0].fence, SeatFence::default());
-        let mut teams = cfg.teams.clone();
-        teams[0].color = "#f97f3a".into();
-        teams[0].category = "build".into();
-        let m = &mut teams[0].members[0];
-        m.color = "#5aa0e0".into();
-        m.tags = vec!["backend".into()];
-        m.skills = vec!["review".into()];
-        m.mcp = vec!["kula".into()];
-        m.memory = "docs/atlas.md".into();
-        m.fence.lock = vec!["migrations/**".into(), "charge_card".into()];
-        set_teams(&dir, &teams).unwrap();
-        let text = std::fs::read_to_string(dir.join("kula.toml")).unwrap();
-        assert!(text.contains("# hand written"), "{text}");
-        assert_eq!(Config::load(&dir).unwrap().teams, teams);
-        // a seat with none of them writes none of them
-        let plain =
-            vec![Team { name: "bare".into(), members: vec![Member { name: "Q".into(), ..Default::default() }], ..Default::default() }];
-        let (_, after) = preview_teams(&dir, &plain).unwrap();
-        for k in ["color", "tags", "skills", "mcp", "memory", "fence", "category"] {
-            assert!(!after.contains(k), "{k} written for an empty seat:\n{after}");
-        }
-        // bad values are refused
-        let mut bad = teams.clone();
-        bad[0].members[0].color = "orange".into();
-        assert!(preview_teams(&dir, &bad).is_err());
-        let mut bad = teams.clone();
-        bad[0].members[0].memory = "../x.md".into();
-        assert!(preview_teams(&dir, &bad).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

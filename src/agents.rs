@@ -781,10 +781,6 @@ fn inside(path: &str) -> Result<&Path> {
     Ok(p)
 }
 
-pub fn doc_read(repo: &Repo, path: &str) -> Result<String> {
-    Ok(std::fs::read_to_string(repo.root.join(inside(path)?)).unwrap_or_default())
-}
-
 pub fn doc_save(repo: &Repo, path: &str, text: &str) -> Result<()> {
     let full = repo.root.join(inside(path)?);
     if text.len() > 512 * 1024 {

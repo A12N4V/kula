@@ -98,8 +98,6 @@ kula task start "add tenant_id to orders" --workflow db-migrate
 
 From then on its fences sit on top of kula.toml's, its scope is the task's scope (unless `--scope` names another), its memory policy gates `remember` and `recall`, and its steps and docs are what the `workflows` tool returns. `kula task done` lifts all of it.
 
-In the web UI, **Agents › Workflows** edits workflows (fences as chips with autofill, steps reorderable, memory as a switch), and **Preview fences** draws what a workflow would fence on the graph without starting it. On the graph itself, the fences legend (<kbd>f</kbd>) has a picker for the same preview.
-
 ## Fences
 
 A fence is a `[[guard]]` rule in `kula.toml`:
@@ -157,7 +155,6 @@ Likely secrets are hidden by default (`agents.hide_secrets = true`): `.env`, `.e
 | `verify_edit` / `kula verify` | lists edits to fenced code that got through (`guard_violations`); `ok` is false. |
 | `kula check` | fails a branch that touches locked or hidden code; lists review code for a person. This is the authoritative gate: hooks can be skipped, markers expire and a denylist of shell spells can never be complete – CI is what actually holds. The hierarchy, honestly: the hook is a speed bump, the pre-commit a gate at the door, `kula check` the wall. |
 | RDF | hidden nodes are not in the graph `sparql` sees. |
-| web UI | Agents › Fences, the inspector's guard badge, and the graph's fences overlay. |
 
 ## Tasks and scope
 
@@ -220,7 +217,7 @@ Everything outside the markers is yours and is kept. The brief is generated from
 
 ## Suggestions
 
-Agents may propose, never decide. The `suggest` MCP tool records a fence or a workflow in `.kula/suggestions.json` with the agent's reason; it appears under **Needs you** in the UI and in `kula agents suggestions`, and a person accepts it into kula.toml (`kula agents accept <id>`) or dismisses it. An agent that could loosen its own fences would not be fenced, so nothing an agent sends changes kula.toml directly.
+Agents may propose, never decide. The `suggest` MCP tool records a fence or a workflow in `.kula/suggestions.json` with the agent's reason; it appears in `kula agents suggestions`, and a person accepts it into kula.toml (`kula agents accept <id>`) or dismisses it. An agent that could loosen its own fences would not be fenced, so nothing an agent sends changes kula.toml directly.
 
 ## Teams
 

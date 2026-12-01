@@ -47,7 +47,7 @@ impl LineHash {
 /// owner.
 const MOVE_MIN_LEN: usize = 12;
 
-/// One line's provenance, resolved to everything the UI shows.
+/// One line's provenance, resolved to everything `kula_blame_agents` reports.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct HunkOwner {
     /// 1-based line number in the current worktree version of the path.
@@ -90,7 +90,7 @@ pub struct FlowChange {
     pub lines: u64,
     /// Dollars of the run attributed to these lines.
     pub cost_share: f64,
-    /// First line of the hunk, for the UI to jump to.
+    /// First line of the hunk.
     pub start_line: u64,
     /// Last line of the hunk (inclusive).
     pub end_line: u64,
@@ -302,8 +302,7 @@ fn build(repo: &Repo) -> Owners {
 }
 
 /// Seat dollars per run, from the usage ledger – the single read path is
-/// B6's `usage_detail`, the same numbers /api/usage and kula_usage answer
-/// with.
+/// B6's `usage_detail`, the same numbers kula_usage answers with.
 fn seat_costs(repo: &Repo) -> HashMap<(String, String), f64> {
     let mut out = HashMap::new();
     for (_, seat, run, _) in save_ops(repo) {

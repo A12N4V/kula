@@ -10,7 +10,6 @@
 //! TencentDB-style memory layers – task / workflow / repo scope and provenance –
 //! from the memory records and guard state that already exist.
 
-use crate::git::Repo;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -165,15 +164,6 @@ pub struct ConfigMatrix {
     pub rules: Vec<RuleFile>,
 }
 
-/// A glob match over paths relative to the root (same `*` / `**` rules as fences).
-fn glob_matcher(pats: &[String]) -> Result<globset::GlobSet> {
-    let mut b = globset::GlobSetBuilder::new();
-    for p in pats {
-        b.add(globset::Glob::new(p)?);
-    }
-    Ok(b.build()?)
-}
-
 fn rules_files(root: &Path, agent: &str) -> Vec<RuleFile> {
     let mut out = vec![];
     for pat in rules_paths(agent) {
@@ -315,132 +305,7 @@ pub fn mcp_sync(root: &Path, name: &str) -> Result<Vec<String>> {
 
 // ---------------------------------------------------------------- skill detail
 
-/// Which workflows and teams mention a skill, derived from the text they
-/// already carry (steps, prompts, docs, about) – nothing is stored anywhere.
-#[derive(Serialize)]
-pub struct SkillUsage {
-    pub workflows: Vec<String>,
-    pub teams: Vec<String>,
-    pub seats: Vec<String>,
-}
-
-pub fn skill_usage(root: &Path, name: &str) -> SkillUsage {
-    let cfg = match crate::config::Config::load(root) {
-        Ok(c) => c,
-        Err(_) => return SkillUsage { workflows: vec![], teams: vec![], seats: vec![] },
-    };
-    let mut usage = SkillUsage { workflows: vec![], teams: vec![], seats: vec![] };
-    for w in crate::workflow::all(&cfg) {
-        let hay = format!("{} {} {} {}", w.about, w.prompt, w.steps.join(" "), w.docs.join(" ")).to_lowercase();
-        if hay.contains(name) {
-            usage.workflows.push(w.name);
-        }
-    }
-    for t in &cfg.teams {
-        let hay = format!(
-            "{} {} {}",
-            t.about,
-            t.prompt,
-            t.members.iter().map(|m| format!("{} {} {}", m.role, m.prompt, m.workflow)).collect::<Vec<_>>().join(" ")
-        )
-        .to_lowercase();
-        if hay.contains(name) {
-            usage.teams.push(t.name.clone());
-            for m in &t.members {
-                usage.seats.push(format!("{}/{}", t.name, m.key()));
-            }
-        }
-    }
-    usage
-}
-
 // ---------------------------------------------------------------- memory layers
-
-/// A memory with its layer derived: which scope it lives in (task, workflow or
-/// repo, in that precedence) and where it came from (agent, commit, symbol).
-/// Derived at read time from the existing records – no storage change.
-#[derive(Serialize)]
-pub struct MemoryLayer {
-    pub id: u64,
-    pub target: String,
-    pub body: String,
-    pub author: String,
-    pub created: i64,
-    pub stale: bool,
-    /// task | workflow | repo – a target inside the task's scope is task,
-    /// else inside a workflow's scope is that workflow, else repo.
-    pub scope: &'static str,
-    pub scope_name: String,
-    /// The author with its `user:` / `agent:` prefix off.
-    pub agent: String,
-    /// The commit on refs/kula/meta that introduced the memory, short.
-    pub commit: String,
-    /// The symbol or file the memory is anchored to, when it has one.
-    pub symbol: Option<String>,
-}
-
-fn target_path(target: &str) -> Option<String> {
-    let raw = target.strip_prefix("symbol:").or_else(|| target.strip_prefix("file:")).unwrap_or(target);
-    let p = raw.split(':').next().unwrap_or(raw);
-    (!p.is_empty() && p != "repo").then(|| p.to_string())
-}
-
-/// The commit that first held this memory, walking refs/kula/meta newest first.
-/// Each save is a commit of the whole document, so the oldest commit that still
-/// contains the id is the one that introduced it.
-fn introduced_commit(repo: &Repo, id: u64) -> String {
-    // The document is stored pretty-printed (`"id": 4`), but check the compact
-    // form too, in case a future save writes it dense.
-    let mut found = String::new();
-    for needle in [format!("\"id\": {id}"), format!("\"id\":{id}")] {
-        let Ok(log) = repo.run(&["log", "--format=%H", "-S", &needle, crate::meta::REF]) else { continue };
-        // Newest first – the oldest commit whose occurrence count changed introduced it.
-        found = log.lines().last().map(|sha| sha[..7.min(sha.len())].to_string()).unwrap_or_default();
-        if !found.is_empty() {
-            break;
-        }
-    }
-    found
-}
-
-pub fn memory_layers(repo: &Repo) -> Result<Vec<MemoryLayer>> {
-    let cfg = crate::config::Config::load(&repo.root)?;
-    let task_scope = crate::guard::Guards::load(repo)?.task().map(|t| t.scope.clone()).unwrap_or_default();
-    let mut workflows: Vec<(String, globset::GlobSet)> = vec![];
-    for w in crate::workflow::all(&cfg).into_iter().filter(|w| !w.scope.is_empty()) {
-        if let Ok(g) = glob_matcher(&w.scope) {
-            workflows.push((w.name, g));
-        }
-    }
-    let task_set = if task_scope.is_empty() { None } else { glob_matcher(&task_scope).ok() };
-    let mut out = vec![];
-    for m in crate::memory::recall(repo, &crate::store::Store::open(repo)?, None, None, 500)? {
-        let path = target_path(&m.target);
-        let target = m.target.clone();
-        let symbol = (target.starts_with("symbol:") || target.starts_with("file:")).then(|| target.clone());
-        let (scope, scope_name) = path
-            .as_ref()
-            .and_then(|p| task_set.as_ref().filter(|g| g.is_match(p)).map(|_| ("task", "".to_string())))
-            .or_else(|| path.as_ref().and_then(|p| workflows.iter().find(|(_, g)| g.is_match(p)).map(|(n, _)| ("workflow", n.clone()))))
-            .unwrap_or(("repo", String::new()));
-        let agent = m.author.split(':').next_back().unwrap_or(&m.author).to_string();
-        let commit = introduced_commit(repo, m.id);
-        out.push(MemoryLayer {
-            id: m.id,
-            target,
-            body: m.body,
-            author: m.author,
-            created: m.created,
-            stale: m.stale,
-            scope,
-            scope_name,
-            agent,
-            commit,
-            symbol,
-        });
-    }
-    Ok(out)
-}
 
 // –– Seat rendering: a seat is a pure function of the config –––––––––––––––
 

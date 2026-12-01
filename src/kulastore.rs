@@ -535,55 +535,6 @@ pub fn push(repo: &Repo, remote: &str) -> Result<String> {
     Ok(format!("pushed {REF} to {remote}"))
 }
 
-/// Put one file straight into the store (used by extensions authored here).
-pub fn put(repo: &Repo, files_in: &[(String, Vec<u8>)], remove_prefix: Option<&str>, msg: &str) -> Result<String> {
-    let parent = head(repo);
-    let mut files = match &parent {
-        Some(p) => tree(repo, p)?,
-        None => BTreeMap::new(),
-    };
-    if let Some(pre) = remove_prefix {
-        let pp = format!("{pre}/");
-        files.retain(|k, _| k != pre && !k.starts_with(&pp));
-    }
-    for (path, data) in files_in {
-        if path.split('/').any(|c| c == ".." || c.is_empty()) {
-            bail!("bad store path {path:?}");
-        }
-        let sha = repo.run_stdin(&["hash-object", "-w", "--stdin"], data)?.trim().to_string();
-        files.insert(path.clone(), ("100644".into(), sha));
-    }
-    let t = write_tree(repo, &files)?;
-    let c = commit(repo, &t, &parent.into_iter().collect::<Vec<_>>(), msg)?;
-    repo.run(&["update-ref", REF, &c])?;
-    Ok(c)
-}
-
-#[derive(Debug, Serialize)]
-pub struct Summary {
-    pub head: Option<String>,
-    pub worktree: String,
-    pub sections: BTreeMap<String, usize>,
-    pub changed: usize,
-    pub commits: usize,
-}
-
-pub fn summary(repo: &Repo) -> Result<Summary> {
-    let st = status(repo)?;
-    let mut sections = BTreeMap::new();
-    for e in st.iter().filter(|e| e.state != "new") {
-        *sections.entry(e.section.clone()).or_insert(0) += 1;
-    }
-    let commits = head(repo).and_then(|_| repo.run(&["rev-list", "--count", REF]).ok()).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-    Ok(Summary {
-        head: head(repo),
-        worktree: worktree_id(repo),
-        sections,
-        changed: st.iter().filter(|e| e.state == "changed" || e.state == "new").count(),
-        commits,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,14 +576,5 @@ mod tests {
         snapshot(&r, &[], None).unwrap();
         assert!(tree(&r, REF).unwrap().contains_key("config/kula.toml"));
         assert_eq!(log(&r, 10).unwrap().len(), 1);
-    }
-
-    #[test]
-    fn put_and_paths_never_escape() {
-        let (_d, r) = repo();
-        put(&r, &[("extensions/prompt/x/PROMPT.md".into(), b"hi".to_vec())], None, "add x").unwrap();
-        assert_eq!(show(&r, "extensions/prompt/x/PROMPT.md", None).unwrap(), "hi");
-        assert!(put(&r, &[("../evil".into(), vec![])], None, "x").is_err());
-        assert!(live_of(&sources(&r), "config/../../etc").is_none());
     }
 }

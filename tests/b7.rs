@@ -1,10 +1,9 @@
-//! B7: agent attribution. /api/blame/agents and the MCP tool kula_blame_agents
-//! return the same per-line provenance; /api/runs/{id}/changelog and
-//! kula_changelog return the same flow-grouped changes. See
+//! B7: agent attribution. The MCP tool kula_blame_agents returns per-line
+//! provenance; kula_changelog returns flow-grouped changes. See
 //! docs/design/engines/changes.md.
 
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -117,18 +116,6 @@ fn append_save_op(dir: &Path, parent: &str, seat: &str, run: &str, commit: &str)
     id
 }
 
-/// GET one JSON path from the local view server over a raw TCP socket.
-fn http_get_json(port: u16, path: &str, token: &str) -> Option<Value> {
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
-    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
-    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-kula-token: {token}\r\nConnection: close\r\n\r\n");
-    s.write_all(req.as_bytes()).ok()?;
-    let mut buf = Vec::new();
-    s.read_to_end(&mut buf).ok()?;
-    let body = String::from_utf8_lossy(&buf).split_once("\r\n\r\n")?.1.to_string();
-    serde_json::from_str(&body).ok()
-}
-
 /// One MCP tools/call against `kula mcp`, reply text parsed as JSON.
 fn mcp_call(dir: &Path, tool: &str, args: Value) -> Value {
     let init = json!({
@@ -160,21 +147,6 @@ fn mcp_call(dir: &Path, tool: &str, args: Value) -> Value {
         .unwrap_or_else(|e| panic!("mcp {tool} payload: {e}: {reply}"))
 }
 
-fn view(port: u16, dir: &Path) -> std::process::Child {
-    Command::new(KULA)
-        .arg("-C")
-        .arg(dir)
-        .arg("view")
-        .arg("--port")
-        .arg(port.to_string())
-        .arg("--no-open")
-        .env("KULA_TOKEN", "b7-test-token")
-        .env("KULA_NO_AGENT", "1")
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("spawn kula view")
-}
-
 /// The engine's story, through the MCP door (same data the route serves):
 /// the moved line stays seat a's, the rewrite takes seat c's, seat b owns its
 /// added line, and the dollars sum to each seat's spend.
@@ -203,32 +175,4 @@ fn blame_and_changelog_attribute_moves_and_rewrites() {
     let total: f64 = items.iter().filter_map(|c| c["cost_share"].as_f64()).sum();
     assert!((total - 6.0).abs() < 1e-6, "changelog attributes all spend: {changes:?}");
     assert!(items.iter().all(|c| c["run"] == "demo"), "every change names its run");
-}
-
-/// Both doors agree: the HTTP route and the MCP tool return equal payloads
-/// for blame and for the run changelog.
-#[test]
-fn http_routes_equal_mcp_tools() {
-    std::env::set_var("KULA_NO_AGENT", "1");
-    let t = repo7();
-    let d = t.path();
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    let mut child = view(port, d);
-    let http_blame = (0..150)
-        .find_map(|i| {
-            if i > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            http_get_json(port, "/api/blame/agents?path=src/lib.rs", "b7-test-token")
-        })
-        .expect("no /api/blame/agents reply from kula view");
-    let mcp_blame = mcp_call(d, "kula_blame_agents", json!({ "path": "src/lib.rs" }));
-    let http_changes = http_get_json(port, "/api/runs/demo/changelog", "b7-test-token").expect("no changelog reply");
-    let mcp_changes = mcp_call(d, "kula_changelog", json!({ "run": "demo" }));
-    child.kill().expect("kill kula view");
-    child.wait().expect("wait kula view");
-
-    assert_eq!(http_blame, mcp_blame, "blame: route and MCP disagree");
-    assert_eq!(http_changes, mcp_changes, "changelog: route and MCP disagree");
-    assert!(!http_blame["lines"].as_array().expect("blame lines").is_empty(), "blame has lines: {http_blame:?}");
 }

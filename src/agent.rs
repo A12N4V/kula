@@ -16,8 +16,8 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-// Contract: the structured `*_refs` ({name, path, line, detail}) are what the web UI
-// reads. The row strings are for humans and agents reading JSON; their wording is free.
+// Contract: the structured `*_refs` ({name, path, line, detail}) are what tools
+// read. The row strings are for humans and agents reading JSON; their wording is free.
 
 /// Rough token count for code: ~4 characters per token.
 fn tokens(s: &str) -> usize {
@@ -304,11 +304,6 @@ pub struct Verify {
     pub recheck_refs: Vec<Ref>,
     /// Changed files agents may not edit: path, verdict.
     pub guard_violations: Vec<(String, crate::guard::Verdict)>,
-}
-
-/// `agent`: whose fences to check against (a team gives each agent its own).
-pub fn pre_edit(repo: &Repo, store: &Store, symbol: &str) -> Result<PreEdit> {
-    pre_edit_conf(repo, store, symbol, "guessed")
 }
 
 pub fn verify_edit_conf(repo: &Repo, agent: Option<&str>, min_conf: &str) -> Result<Verify> {

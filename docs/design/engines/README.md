@@ -4,6 +4,10 @@ The engine modules of the kula overhaul – one design doc each, built in waves
 from the plan. Every module leaves a property or equality test that is part of
 the repo's proof.
 
+The web UI and its HTTP API were removed on 2026-12-01. Where these docs
+name an `/api/...` route or a UI view, the MCP tool beside it is now the only
+surface; the engines themselves are unchanged.
+
 | Engine | Doc | Module | What it guarantees | Proof |
 |---|---|---|---|---|
 | Map (T1) | [map.md](map.md) | B1 | Parse cache keyed on blob oid + grammar version; cold and warm graphs byte identical; edge sources scip > resolver > 1/k; symbol ids stable across moves | `cache_parity_cold_and_warm_graphs_are_identical`; warm reindex of kula ~0.35–0.69 s debug (fixture 1.24 s → 0.073 s) |

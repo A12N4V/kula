@@ -162,14 +162,6 @@ pub fn add_source(repo: &Repo, spec: &str, label: Option<&str>) -> Result<Source
     Ok(s)
 }
 
-pub fn remove_source(repo: &Repo, id: &str) -> Result<()> {
-    let all = sources(repo);
-    if all.iter().any(|s| s.id == id && s.builtin) {
-        bail!("built in catalogs stay");
-    }
-    save_sources(repo, &all.into_iter().filter(|s| s.id != id).collect::<Vec<_>>())
-}
-
 fn save_sources(repo: &Repo, all: &[Source]) -> Result<()> {
     let extra: Vec<&Source> = all.iter().filter(|s| !s.builtin).collect();
     std::fs::create_dir_all(repo.kula_dir())?;
@@ -548,10 +540,6 @@ pub fn parse_json_catalog(source: &str, bytes: &[u8]) -> Result<Vec<Entry>> {
 
 // ------------------------------------------------------------------ the repo's own store
 
-fn drafts(repo: &Repo) -> PathBuf {
-    repo.kula_dir().join("extensions")
-}
-
 /// Entries published on refs/kula/store, read from their extension.json.
 pub fn store_entries(repo: &Repo) -> Result<Vec<Entry>> {
     let files = kulastore::tree(repo, kulastore::REF)?;
@@ -568,107 +556,6 @@ pub fn store_entries(repo: &Repo) -> Result<Vec<Entry>> {
         out.push(e);
     }
     Ok(out)
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Draft {
-    pub kind: String,
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default)]
-    pub body: String,
-    #[serde(default)]
-    pub version: String,
-    #[serde(default)]
-    pub command: String,
-    #[serde(default)]
-    pub args: Vec<String>,
-    #[serde(default)]
-    pub url: String,
-    #[serde(default)]
-    pub env: Vec<String>,
-}
-
-/// Create or update an entry on this repo's store.
-pub fn publish(repo: &Repo, d: &Draft) -> Result<Entry> {
-    if !KINDS.contains(&d.kind.as_str()) {
-        bail!("kind is one of {}", KINDS.join(", "));
-    }
-    let name = slug(&d.name);
-    if d.description.trim().is_empty() {
-        bail!("say what it is for: people pick extensions by their description");
-    }
-    let dir = drafts(repo).join(&d.kind).join(&name);
-    let install = match d.kind.as_str() {
-        "mcp" => {
-            if d.command.trim().is_empty() == d.url.trim().is_empty() {
-                bail!("an MCP server has a command or a url");
-            }
-            if !d.url.is_empty() && !d.url.starts_with("https://") {
-                bail!("remote servers use https");
-            }
-            Install::Mcp { command: d.command.trim().into(), args: d.args.clone(), url: d.url.trim().into(), env: d.env.clone() }
-        }
-        _ => {
-            if d.body.trim().is_empty() {
-                bail!("write the {} itself", d.kind);
-            }
-            Install::Store { path: format!("extensions/{}/{name}", d.kind) }
-        }
-    };
-    let e = Entry {
-        id: format!("store:{}/{name}", d.kind),
-        kind: d.kind.clone(),
-        name: name.clone(),
-        description: d.description.trim().into(),
-        source: "store".into(),
-        version: if d.version.is_empty() { "0.1.0".into() } else { d.version.clone() },
-        author: repo.user(),
-        homepage: String::new(),
-        install,
-    };
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("extension.json"), serde_json::to_vec_pretty(&e)?)?;
-    match d.kind.as_str() {
-        "skill" => std::fs::write(dir.join("SKILL.md"), skill_md(&name, &e.description, &d.body))?,
-        "prompt" => std::fs::write(dir.join("PROMPT.md"), d.body.trim().to_string() + "\n")?,
-        _ => {}
-    }
-    kulastore::snapshot(repo, &["extensions".into()], Some(&format!("publish {} {name}", d.kind)))?;
-    Ok(e)
-}
-
-/// Take an entry off this repo's store.
-pub fn unpublish(repo: &Repo, kind: &str, name: &str) -> Result<()> {
-    let name = slug(name);
-    let dir = drafts(repo).join(slug(kind)).join(&name);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    kulastore::put(repo, &[], Some(&format!("extensions/{}/{name}", slug(kind))), &format!("unpublish {kind} {name}"))?;
-    Ok(())
-}
-
-/// Everything this store offers, as a catalog others can add by url.
-pub fn export_catalog(repo: &Repo) -> Result<Value> {
-    let mut list = vec![];
-    for mut e in store_entries(repo)? {
-        if let Install::Store { path } = &e.install {
-            let file = if e.kind == "skill" { "SKILL.md" } else { "PROMPT.md" };
-            let body = kulastore::show(repo, &format!("{path}/{file}"), None).unwrap_or_default();
-            if e.kind == "prompt" {
-                e.install = Install::Text { body };
-            } else {
-                continue; // skills travel as folders: share the repo instead
-            }
-        }
-        list.push(e);
-    }
-    Ok(json!({ "entries": list }))
 }
 
 fn skill_md(name: &str, description: &str, body: &str) -> String {
@@ -965,51 +852,5 @@ mod tests {
         assert_eq!(github_repo("../x"), None);
         assert_eq!(frontmatter("---\nname: pdf\ndescription: \"Read PDFs\"\n---\nbody"), (Some("pdf".into()), Some("Read PDFs".into())));
         assert_eq!(frontmatter("---\nname: a\ndescription: >\n  one\n  two\nlicense: x\n---\n").1, Some("one two".into()));
-    }
-
-    #[test]
-    fn publish_install_uninstall_round_trip() {
-        let d = tempfile::tempdir().unwrap();
-        let g = |a: &[&str]| assert!(Command::new("git").arg("-C").arg(d.path()).args(a).output().unwrap().status.success());
-        g(&["init", "-q"]);
-        g(&["config", "user.email", "t@t"]);
-        g(&["config", "user.name", "t"]);
-        let r = Repo { root: d.path().canonicalize().unwrap() };
-        let draft = Draft {
-            kind: "prompt".into(),
-            name: "Code Review".into(),
-            description: "Review a diff".into(),
-            body: "Review this.".into(),
-            version: String::new(),
-            command: String::new(),
-            args: vec![],
-            url: String::new(),
-            env: vec![],
-        };
-        let e = publish(&r, &draft).unwrap();
-        let listed = store_entries(&r).unwrap();
-        assert_eq!(listed.len(), 1);
-        install(&r, &listed[0], false).unwrap();
-        assert!(std::fs::read_to_string(r.root.join(".agents/prompts/code-review.md")).unwrap().contains("Review this."));
-        assert_eq!(installed(&r).len(), 1);
-        assert!(install(&r, &listed[0], false).is_err());
-        let mcp = Entry {
-            id: "x:m".into(),
-            kind: "mcp".into(),
-            name: "m".into(),
-            description: String::new(),
-            source: "x".into(),
-            version: String::new(),
-            author: String::new(),
-            homepage: String::new(),
-            install: Install::Mcp { command: "npx".into(), args: vec!["-y".into(), "m".into()], url: String::new(), env: vec![] },
-        };
-        install(&r, &mcp, false).unwrap();
-        assert!(std::fs::read_to_string(r.root.join(".agents/mcp.json")).unwrap().contains("\"npx\""));
-        uninstall(&r, "mcp", "m").unwrap();
-        uninstall(&r, "prompt", &e.name).unwrap();
-        assert!(installed(&r).is_empty());
-        unpublish(&r, "prompt", "code-review").unwrap();
-        assert!(store_entries(&r).unwrap().is_empty());
     }
 }

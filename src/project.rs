@@ -152,8 +152,8 @@ pub fn init(dir: &Path, o: InitOpts) -> Result<()> {
     }
     eprintln!(
         "\n  {}  {}   {}  {}   {}  {}\n",
-        bold("kula view"),
-        dim("open the map"),
+        bold("kula impact <sym>"),
+        dim("blast radius"),
         bold("kula deps"),
         dim("dependencies"),
         bold("kula check"),

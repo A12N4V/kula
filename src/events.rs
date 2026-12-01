@@ -1,6 +1,6 @@
 //! The team's event log (P3.17): an append only `.kula/events.jsonl` that
 //! team starts and stops, guard refusals, slice hand-offs and gate verdicts
-//! write to, and that `GET /api/agents/events` streams and replays.
+//! write to, and that the guard feed reads back.
 
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -165,8 +165,7 @@ pub fn plan_diff(old: Option<&crate::orch::task::Plan>, new: &crate::orch::task:
 
 // ----- B5: run scoped activity log -----
 //
-// The global log above stays: `/api/agents/events`, `runs::current` and the
-// guard feed from it. Run scoped events are a second, parallel artefact –
+// The global log above stays: the guard feed reads from it. Run scoped events are a second, parallel artefact –
 // one JSONL per run under `.kula/runs/`, fsynced every 32 appends, compacted
 // at run end into a ledger commit on `refs/kula/runs/<run>`.
 
@@ -625,6 +624,27 @@ pub fn read_after(kula_dir: &Path, run: &str, offset: u64) -> (Vec<EventV2>, u64
         }
     }
     (out, bytes.len() as u64)
+}
+
+/// A run's events for MCP `kula_events`: compacts a finished run first, then
+/// replays one seat (offset-indexed) or the whole log from `since`, keeping the
+/// newest `limit`.
+pub(crate) fn run_events_blocking(dir: &std::path::Path, run: &str, seat: Option<&str>, since: u64, limit: usize) -> serde_json::Value {
+    if let Ok(s) = std::fs::read_to_string(std::path::Path::new(dir).join("runs").join(format!("{run}.json"))) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&s) {
+            if v.get("state").and_then(|x| x.as_str()).map(|x| x != "running").unwrap_or(false) {
+                if let Ok(repo) = crate::Repo::discover(dir.parent().unwrap_or(dir)) {
+                    let _ = compaction(&repo, dir, run);
+                }
+            }
+        }
+    }
+    let events = match seat.filter(|s| !s.is_empty()) {
+        Some(seat) => replay(dir, run, seat, since, limit).unwrap_or_default(),
+        None => read_after(dir, run, 0).0.into_iter().filter(|e| e.seq >= since).collect(),
+    };
+    let events = if events.len() > limit { events[events.len() - limit..].to_vec() } else { events };
+    serde_json::json!({ "run": run, "events": events, "now": now_ms() })
 }
 
 #[cfg(test)]

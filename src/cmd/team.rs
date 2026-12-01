@@ -46,7 +46,7 @@ pub(crate) fn team_cmd(repo: &Repo, c: TeamCmd, json: bool) -> Result<()> {
                 if !wf.is_empty() && workflow::find(&cfg, wf).is_none() {
                     bail!("no workflow called {wf}");
                 }
-                // re-saving keeps what the UI set: prompts, hand-offs
+                // re-saving keeps what was set before: prompts, hand-offs
                 let old =
                     cfg.teams.iter().find(|t| t.name == name).and_then(|t| t.members.iter().find(|x| x.key() == agent.trim())).cloned();
                 members.push(config::Member {

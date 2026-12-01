@@ -1,8 +1,7 @@
-//! B4: /api/seats and the MCP tool kula_seats return the same seat set and
-//! the same lint verdicts. The seat-lint fixture is copied into a tempdir –
+//! B4: the MCP tool kula_seats returns the seat set and its lint verdicts. The seat-lint fixture is copied into a tempdir –
 //! never the repo's own kula.toml.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -29,7 +28,7 @@ fn seat_repo() -> tempfile::TempDir {
             }
         }
     }
-    // kula view serves a git repo: init one so the fixture is servable.
+    // kula needs a git repo: init one around the fixture.
     let ok = Command::new("git").arg("-C").arg(t.path()).args(["init", "-q", "-b", "main"]).output().unwrap();
     assert!(ok.status.success(), "git init failed");
     let ok = Command::new("git").arg("-C").arg(t.path()).args(["add", "-A"]).output().unwrap();
@@ -42,19 +41,6 @@ fn seat_repo() -> tempfile::TempDir {
         .unwrap();
     assert!(ok.status.success(), "git commit failed: {}", String::from_utf8_lossy(&ok.stderr));
     t
-}
-
-/// GET one JSON path from the local view server over a raw TCP socket, no
-/// HTTP client dependency: x-kula-token auth, plain HTTP/1.1, one response.
-fn http_get_json(port: u16, path: &str, token: &str) -> Option<Value> {
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
-    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok()?;
-    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-kula-token: {token}\r\nConnection: close\r\n\r\n");
-    s.write_all(req.as_bytes()).ok()?;
-    let mut buf = Vec::new();
-    s.read_to_end(&mut buf).ok()?;
-    let body = String::from_utf8_lossy(&buf).split_once("\r\n\r\n")?.1.to_string();
-    serde_json::from_str(&body).ok()
 }
 
 /// kula_seats with no arguments, exactly as an editor that doesn't set a flag.
@@ -88,45 +74,15 @@ fn mcp_call_seats(dir: &Path) -> Value {
         .expect("kula_seats payload")
 }
 
-/// One seat set, one lint verdict, from both doors: the HTTP route and the
-/// MCP tool must agree on seats, hashes and lint errors.
+/// One seat set, one lint verdict, through MCP `kula_seats`.
 #[test]
-fn mcp_kula_seats_equals_http_seats() {
+fn mcp_kula_seats_lists_and_lints() {
     std::env::set_var("KULA_NO_AGENT", "1");
     let t = seat_repo();
-    let d = t.path();
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    let mut child = Command::new(KULA)
-        .arg("-C")
-        .arg(d)
-        .arg("view")
-        .arg("--port")
-        .arg(port.to_string())
-        .arg("--no-open")
-        .env("KULA_TOKEN", "b4-test-token")
-        .env("KULA_NO_AGENT", "1")
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("spawn kula view");
-    let http = (0..150).find_map(|i| {
-        if i > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        http_get_json(port, "/api/seats?render=0", "b4-test-token")
-    });
-    let http = http.expect("no /api/seats reply from kula view");
-    let mcp = mcp_call_seats(d);
-    child.kill().expect("kill kula view");
-    child.wait().expect("wait kula view");
-
-    let (hs, ms) = (http["seats"].as_array().expect("seats array").clone(), mcp["seats"].as_array().expect("seats array").clone());
-    assert_eq!(hs.len(), ms.len(), "the two doors disagree on seat count");
-    for (h, m) in hs.iter().zip(ms.iter()) {
-        assert_eq!(h["seat"], m["seat"], "seat set differs: {h} vs {m}");
-        assert_eq!(h["ok"], m["ok"], "lint verdict differs for {}: {h} vs {m}", h["seat"]);
-        assert_eq!(h["lint"], m["lint"], "lint errors differ for {}: {h} vs {m}", h["seat"]);
-    }
+    let mcp = mcp_call_seats(t.path());
+    let ms = mcp["seats"].as_array().expect("seats array").clone();
     // The fixture lints clean (CLI check is skipped under KULA_NO_AGENT).
-    assert!(hs.iter().all(|s| s["ok"] == Value::Bool(true)), "fixture must lint clean: {hs:?}");
-    assert!(hs.iter().any(|s| s["seat"] == "lint/alpha"), "fixture seat alpha present: {hs:?}");
+    assert!(ms.iter().all(|s| s["ok"] == Value::Bool(true)), "fixture must lint clean: {ms:?}");
+    assert!(ms.iter().any(|s| s["seat"] == "lint/alpha"), "fixture seat alpha present: {ms:?}");
+    assert!(ms.iter().all(|s| s["lint"].is_array()), "every seat carries its lint list: {ms:?}");
 }

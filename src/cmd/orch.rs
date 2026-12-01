@@ -112,7 +112,8 @@ pub(crate) fn run(repo: &Repo, cmd: Cmd, json: bool) -> Result<()> {
                     schedule::set_paused(repo, &k, a == "pause")?;
                     println!("{} {k}", accent(if a == "pause" { "paused" } else { "resumed" }));
                 }
-                Some(a) => anyhow::bail!("kula schedule takes list, tick, pause or resume, not {a}"),
+                Some("watch") => schedule::watch(repo.root.clone()),
+                Some(a) => anyhow::bail!("kula schedule takes list, tick, watch, pause or resume, not {a}"),
             }
         }
         Cmd::RunPlan { plan, status } => {

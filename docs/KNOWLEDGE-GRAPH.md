@@ -9,7 +9,7 @@ kula kg sparql @queries/hubs.rq --json       # a query from a file (or - for std
 kula kg examples                             # example queries and the vocabulary
 ```
 
-Agents get the same endpoint as the `sparql` MCP tool, and people get it as the UI's **Query** view, where symbols and files in the results open in the map.
+Agents get the same endpoint as the `sparql` MCP tool.
 
 ## Identifiers
 
@@ -170,7 +170,7 @@ SELECT ?author (COUNT(?m) AS ?memories) WHERE {
 
 ## Result shapes
 
-`kula kg sparql --json`, the MCP tool and `POST /api/kg/sparql` return:
+`kula kg sparql --json` and the MCP tool return:
 
 | query | shape |
 |---|---|
@@ -178,4 +178,4 @@ SELECT ?author (COUNT(?m) AS ?memories) WHERE {
 | `ASK` | `{ "boolean": true }` |
 | `CONSTRUCT` · `DESCRIBE` | `{ "triples": [[subject, predicate, object], …] }` |
 
-IRIs come back in `code:` form, literals as JSON strings, numbers and booleans. Rows are capped (200 by default over MCP, at most 2000; 500 in the UI) and `truncated` says when the cap was hit.
+IRIs come back in `code:` form, literals as JSON strings, numbers and booleans. Rows are capped (200 by default over MCP, at most 2000) and `truncated` says when the cap was hit.

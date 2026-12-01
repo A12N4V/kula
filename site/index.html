@@ -161,7 +161,6 @@ footer img { width: 18px; image-rendering: pixelated; }
     <h6>The map</h6>
     <a href="#graph">Explore the graph</a>
     <a href="#review">Review changes</a>
-    <a href="#ui">The UI</a>
     <a href="#git">Still just git</a>
     <a href="#collab">Issues, proposals, notes</a>
     <a href="#rdf">RDF and SPARQL</a>
@@ -210,7 +209,7 @@ footer img { width: 18px; image-rendering: pixelated; }
 <section id="install">
   <p class="eyebrow">Start</p>
   <h2>Install</h2>
-  <p>One binary with the web UI embedded. The only runtime dependency is <code>git</code>.</p>
+  <p>One binary. The only runtime dependency is <code>git</code>.</p>
 <pre>curl -fsSL https://raw.githubusercontent.com/A12N4V/kula/main/scripts/install.sh | sh</pre>
   <table>
     <tr><th>channel</th><th>command</th></tr>
@@ -234,7 +233,6 @@ sudo apt update &amp;&amp; sudo apt install kula</pre>
   <h2>Quick start</h2>
 <pre><span class="k">cd</span> your-repo
 <span class="k">kula init</span>                          <span class="c"># git init if needed · kula.toml · hooks · agents · first graph</span>
-<span class="k">kula view</span>                          <span class="c"># the map at http://localhost:7420</span>
 <span class="k">kula impact</span> parseConfig            <span class="c"># what breaks if this changes</span>
 <span class="k">kula graph-diff</span> main WORKTREE      <span class="c"># what uncommitted work does to the architecture</span>
 <span class="k">kula task start</span> "split auth" -w refactor   <span class="c"># agents may restructure; tests are locked</span>
@@ -308,8 +306,6 @@ members = [
 <span class="k">kula trace</span> main charge_card      <span class="c"># shortest call path</span>
 <span class="k">kula flows</span> · <span class="k">kula clusters</span>       <span class="c"># execution flows, functional clusters</span>
 <span class="k">kula deps</span> --undeclared           <span class="c"># imported but in no manifest</span></pre>
-  <div class="shot"><img src="assets/ui-graph.png" alt="The graph" loading="lazy"></div>
-  <p class="cap">Each directory settles into its own territory; the most connected symbols become tiles. <kbd>⇧</kbd>-click lights the shortest path, <kbd>f</kbd> shows fences.</p>
 </section>
 
 <section id="review">
@@ -319,31 +315,6 @@ members = [
 <pre><span class="k">kula graph-diff</span> main WORKTREE     <span class="c"># symbols gained, lost, rewritten; edges added and cut</span>
 <span class="k">kula compare</span> main feat/auth        <span class="c"># graph-aware branch comparison</span>
 <span class="k">kula lg</span>                            <span class="c"># commit graph</span></pre>
-  <div class="shots">
-    <div><div class="shot"><img src="assets/ui-contrast.png" alt="Contrast" loading="lazy"></div><p class="cap"><b>Contrast.</b> Overlay, side by side or report; changed symbols marked + − ~.</p></div>
-    <div><div class="shot"><img src="assets/ui-impact.png" alt="Impact" loading="lazy"></div><p class="cap"><b>Impact.</b> The blast radius, shaded by depth, graded by risk.</p></div>
-  </div>
-</section>
-
-<section id="ui">
-  <p class="eyebrow">The map</p>
-  <h2>The UI</h2>
-  <p><code>kula view</code> serves a local app on <code>127.0.0.1:7420</code> with a per-session token. Every place has a URL: <code>#graph/&lt;id&gt;/impact</code>, <code>#agents/memory</code>, <code>#issues/3</code>.</p>
-  <div class="shot"><img src="assets/ui-agents.png" alt="Agents" loading="lazy"></div>
-  <p class="cap"><b>Agents.</b> The task and its workflow, the loop with the fence gate, and what agents left for a person.</p>
-  <div class="shots">
-    <div><div class="shot"><img src="assets/ui-overview.png" alt="Overview" loading="lazy"></div><p class="cap"><b>Overview.</b> Proposals by risk, hotspots, a coupling matrix.</p></div>
-    <div><div class="shot"><img src="assets/ui-history.png" alt="History" loading="lazy"></div><p class="cap"><b>History.</b> Branches as lanes; contrast, cherry-pick, revert, tag.</p></div>
-    <div><div class="shot"><img src="assets/ui-changes.png" alt="Changes" loading="lazy"></div><p class="cap"><b>Changes.</b> Stage, commit, discard, with the graph beside it.</p></div>
-    <div><div class="shot"><img src="assets/ui-console.png" alt="Console" loading="lazy"></div><p class="cap"><b>Console.</b> kula and every git command, in tabs.</p></div>
-  </div>
-  <table>
-    <tr><th>keys</th><th></th></tr>
-    <tr><td><kbd>⌘K</kbd></td><td>search everything: <code>#</code> issues, <code>@</code> branches, <code>&gt;</code> commands</td></tr>
-    <tr><td><kbd>1</kbd> to <kbd>9</kbd> <kbd>0</kbd> <kbd>a</kbd> <kbd>q</kbd></td><td>switch views</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd> · <kbd>⌥←</kbd> <kbd>⌥→</kbd></td><td>inspected symbols · views and tabs</td></tr>
-    <tr><td><kbd>?</kbd></td><td>every shortcut</td></tr>
-  </table>
 </section>
 
 <section id="git">
@@ -364,10 +335,6 @@ members = [
 <span class="k">kula pr show</span> 1 · <span class="k">kula pr merge</span> 1   <span class="c"># with its graph impact</span>
 <span class="k">kula note add</span> symbol:Guards "One verdict per path."
 <span class="k">kula sync</span>                         <span class="c"># push and pull refs/kula/meta</span></pre>
-  <div class="shots">
-    <div><div class="shot"><img src="assets/ui-proposal.png" alt="Proposal" loading="lazy"></div><p class="cap"><b>Proposals.</b> Thread, graph impact, merge.</p></div>
-    <div><div class="shot"><img src="assets/ui-notes.png" alt="Notes" loading="lazy"></div><p class="cap"><b>Notes.</b> A knowledge graph beside the list; <code>[[</code> links a symbol.</p></div>
-  </div>
 </section>
 
 <section id="rdf">
@@ -378,7 +345,6 @@ members = [
 <span class="k">kula kg sparql</span> 'SELECT ?name (COUNT(?c) AS ?callers) WHERE {
   ?s a kula:Function ; kula:name ?name . ?c kula:calls ?s
 } GROUP BY ?name ORDER BY DESC(?callers) LIMIT 10'</pre>
-  <div class="shot"><img src="assets/ui-query.png" alt="Query" loading="lazy"></div>
 </section>
 
 <section id="connect">
@@ -397,7 +363,6 @@ members = [
     <tr><td>OpenCode, MiniMax Code, Aider, any CLI</td><td><code>kula run -w &lt;workflow&gt; -- &lt;command&gt;</code>, with any model: OpenRouter, DeepSeek, GLM, local</td></tr>
     <tr><td>Windsurf, Zed, Copilot, Cline, Goose, Amp</td><td><code>kula mcp</code> over stdio and the brief in <code>AGENTS.md</code></td></tr>
   </table>
-  <div class="shot"><img src="assets/ui-agents-connect.png" alt="Connect" loading="lazy"></div>
 </section>
 
 <section id="workflows">
@@ -418,10 +383,6 @@ members = [
     <tr><td><code>autoresearch</code></td><td>change, measure, keep what wins</td><td>its scope</td><td>write</td></tr>
     <tr><td><i>yours</i></td><td><code>[[workflow]]</code> in kula.toml</td><td>scope · lock · hide · review</td><td>write · read · off</td></tr>
   </table>
-  <div class="shots">
-    <div><div class="shot"><img src="assets/ui-agents-workflows.png" alt="Workflows" loading="lazy"></div><p class="cap"><b>Workflows.</b> Fences as chips, steps in order.</p></div>
-    <div><div class="shot"><img src="assets/ui-workflow-preview.png" alt="Preview" loading="lazy"></div><p class="cap"><b>Preview.</b> What a workflow fences, drawn on the graph.</p></div>
-  </div>
 </section>
 
 <section id="fences">
@@ -438,14 +399,13 @@ members = [
   </table>
 <pre><span class="k">kula guard list</span> · <span class="k">kula guard check</span> src/billing.rs
 <span class="k">kula agents suggestions</span> · <span class="k">kula agents accept</span> 1   <span class="c"># agents suggest; a person decides</span></pre>
-  <div class="shot"><img src="assets/ui-fences.png" alt="Fences on the graph" loading="lazy"></div>
 </section>
 
 <section id="enforced">
   <p class="eyebrow">Agents</p>
   <h2>How fences hold</h2>
   <p>Fences are not a paragraph in a prompt. Every way an agent can change code meets the same verdict.</p>
-  <div class="flow"><span>kula.toml</span><span>task</span><span>secrets</span><i>→</i><span class="hot">one verdict</span><i>→</i><span>MCP</span><span>pre-tool hook</span><span>pre-commit</span><span>kula run</span><span>verify_edit</span><span>CI</span><span>UI</span></div>
+  <div class="flow"><span>kula.toml</span><span>task</span><span>secrets</span><i>→</i><span class="hot">one verdict</span><i>→</i><span>MCP</span><span>pre-tool hook</span><span>pre-commit</span><span>kula run</span><span>verify_edit</span><span>CI</span></div>
   <table>
     <tr><th>how an agent acts</th><th>what holds it</th></tr>
     <tr><td>a file tool</td><td>the pre-tool hook refuses the call and says why</td></tr>
@@ -481,7 +441,6 @@ Leave it to a person, or suggest a change to the fence with the `suggest` tool.<
 <span class="k">kula team prompt</span> ship cursor     <span class="c"># its full instructions: team, role, place, workflow</span>
 <span class="k">kula team start</span> ship · <span class="k">kula team stop</span> · <span class="k">kula team list</span></pre>
   <p class="dim">Agents › Teams draws the society on the same renderer as the code map: a territory per team, hub tiles for leads, flow along hand-offs. Toggle it off for nested boxes.</p>
-  <div class="shot"><img src="assets/ui-agents.png" alt="Agents and teams" loading="lazy"></div>
 </section>
 
 <section id="research">
@@ -503,7 +462,6 @@ Leave it to a person, or suggest a change to the fence with the `suggest` tool.<
 <span class="k">kula memory recall</span> login
 <span class="k">kula memory stale</span> 4 · <span class="k">kula memory confirm</span> 4 · <span class="k">kula memory rm</span> 4</pre>
   <div class="flow"><span>remember</span><i>→</i><span class="lv o">fresh</span><i>→ code changes →</i><span class="lv r">stale</span><i>→ confirm →</i><span class="lv o">fresh</span></div>
-  <div class="shot"><img src="assets/ui-agents-memory.png" alt="Memory" loading="lazy"></div>
 </section>
 
 <section id="mcp">
@@ -531,13 +489,12 @@ Leave it to a person, or suggest a change to the fence with the `suggest` tool.<
   <p>Compares HEAD with a base through the graph: files, symbols touched, dependents, clusters crossed, undeclared imports. Exits <b>2</b> when risk exceeds <code>max_risk</code> or a change touches locked or hidden code.</p>
 <pre><span class="k">kula check</span>                            <span class="c"># base and gate from kula.toml</span>
 <span class="k">kula check</span> --base origin/main --md     <span class="c"># markdown for the PR summary</span></pre>
-  <div class="shot"><img src="assets/ui-report.png" alt="Report" loading="lazy"></div>
 </section>
 
 <section id="how">
   <p class="eyebrow">Ship</p>
   <h2>How it works</h2>
-  <div class="flow"><span>working tree</span><span>git objects</span><i>→</i><span class="hot">tree-sitter indexer</span><i>→</i><span>graph.db · SQLite FTS5</span><i>→</i><span>CLI</span><span>MCP · hooks</span><span>web UI</span><span>RDF</span></div>
+  <div class="flow"><span>working tree</span><span>git objects</span><i>→</i><span class="hot">tree-sitter indexer</span><i>→</i><span>graph.db · SQLite FTS5</span><i>→</i><span>CLI</span><span>MCP · hooks</span><span>RDF</span></div>
   <table>
     <tr><td>indexing</td><td>parallel, respects .gitignore, 11 languages; git/git (4,783 files, 14,539 symbols, 60,351 edges) in 1.4 s</td></tr>
     <tr><td>any revision</td><td>built from <code>git ls-tree</code> and one <code>cat-file --batch</code>, cached per commit, no checkout</td></tr>
@@ -551,7 +508,7 @@ Leave it to a person, or suggest a change to the fence with the `suggest` tool.<
   <p class="eyebrow">Ship</p>
   <h2>Security</h2>
   <table>
-    <tr><td>local only</td><td>the UI listens on <code>127.0.0.1</code>, rejects foreign Host headers, and needs a per-session token on every call</td></tr>
+    <tr><td>local only</td><td>no network listener: agents talk over MCP on stdio, people through the CLI</td></tr>
     <tr><td>secrets</td><td><code>.env</code>, keys and certificates are hidden from agents by default</td></tr>
     <tr><td>revisions</td><td>validated so they can never be read as options</td></tr>
     <tr><td>no telemetry</td><td>no account, no server, nothing leaves the machine</td></tr>

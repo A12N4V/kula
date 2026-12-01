@@ -3,8 +3,7 @@
 //! `kula run` keeps the files an agent wrote over fences in `.kula/run/<stamp>`,
 //! the graph store grows free pages as it is re-indexed, and a crashed write can
 //! leave temp files behind. `kula clean` removes the first once they are older
-//! than the timer, deletes the last, and compacts the store. `kula view` runs
-//! the same pass once the UI has been idle for the timer (Settings → Disk).
+//! than the policy's age, deletes the last, and compacts the store.
 
 use crate::git::Repo;
 use anyhow::Result;
@@ -12,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-/// Minutes of idle before cleaning; 0 turns it off.
+/// Age in minutes after which `kula clean` drops a kept run; 0 drops every run.
 pub const DEFAULT_AFTER_MIN: u32 = 15;
 
 /// Rejected research experiments kept for context when gc prunes a finished

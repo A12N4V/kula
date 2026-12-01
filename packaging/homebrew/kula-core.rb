@@ -1,7 +1,6 @@
 # Source-built formula in homebrew/core style, ready to submit once the repo
 # meets Homebrew's notability bar (https://docs.brew.sh/Package-Acceptance-Policy).
-# The src tarball on each release already carries the built web UI, so only
-# Rust is needed to build.
+# Only Rust is needed to build.
 class Kula < Formula
   desc "Local-first git client with a knowledge-graph view of your code"
   homepage "https://github.com/A12N4V/kula"

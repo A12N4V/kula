@@ -365,24 +365,21 @@ pub fn tick(repo: &Repo, running: &mut Running) -> Result<Vec<String>> {
     Ok(fired)
 }
 
-/// The scheduler thread `kula serve` runs: a tick every `KULA_SCHEDULE_TICK`
-/// seconds (30 by default). `KULA_SCHEDULE=0` turns it off.
-pub fn spawn(root: PathBuf) {
-    if std::env::var("KULA_SCHEDULE").is_ok_and(|v| v == "0") {
-        return;
-    }
+/// `kula schedule watch`: tick in the foreground every `KULA_SCHEDULE_TICK`
+/// seconds (30 by default) until interrupted. Run it under launchd, systemd or
+/// tmux to keep `[[schedule]]` entries firing.
+pub fn watch(root: PathBuf) -> ! {
     let every = std::env::var("KULA_SCHEDULE_TICK").ok().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0).unwrap_or(30);
-    std::thread::spawn(move || {
-        let mut running: Running = None;
-        loop {
-            if let Ok(repo) = Repo::discover(&root) {
-                if let Err(e) = tick(&repo, &mut running) {
-                    eprintln!("kula: schedule: {e:#}");
-                }
+    let mut running: Running = None;
+    loop {
+        if let Ok(repo) = Repo::discover(&root) {
+            match tick(&repo, &mut running) {
+                Ok(fired) => fired.iter().for_each(|k| eprintln!("kula: schedule: started {k}")),
+                Err(e) => eprintln!("kula: schedule: {e:#}"),
             }
-            std::thread::sleep(std::time::Duration::from_secs(every));
         }
-    });
+        std::thread::sleep(std::time::Duration::from_secs(every));
+    }
 }
 
 #[cfg(test)]

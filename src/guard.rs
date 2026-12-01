@@ -1657,7 +1657,7 @@ fn check_target(t: &str, cd: &str, vars: &Vars, cwd: &str, fenced: &[String], ex
     None
 }
 
-/// Every guarded file in the graph, with its verdict: for `kula guard` and the UI.
+/// Every guarded file in the graph, with its verdict: for `kula guard`.
 pub fn guarded_files(repo: &Repo, store: &Store) -> Result<Vec<(String, Verdict)>> {
     let g = Guards::load(repo)?;
     let mut out = vec![];
@@ -2317,7 +2317,7 @@ mod shell_guard_tests {
             }
         };
         let g = Guards::load(&repo).unwrap();
-        let paths: Vec<String> = ["src/guard.rs", "src/guard/bypass.rs", "src/server.rs", "src/mcp.rs", "src/index/mod.rs"]
+        let paths: Vec<String> = ["src/guard.rs", "src/guard/bypass.rs", "src/events.rs", "src/mcp.rs", "src/index/mod.rs"]
             .iter()
             .map(|s| s.to_string())
             .collect();

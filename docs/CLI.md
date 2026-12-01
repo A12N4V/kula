@@ -11,10 +11,10 @@ How kula is installed, set up per project, run day to day, and wired into CI.
 | apt | `apt install kula`, after adding the signed repository in the README once |
 | npm | `npm i -g @kula-cli/kula`: a launcher plus the platform binary (`@kula-cli/<os>-<arch>`) |
 | pip | `pip install kula` · `uv tool install kula` · `pipx install kula` |
-| cargo | `cargo install kula`, or `cargo install --path .` from a checkout (needs `web/dist`, built by `pnpm --dir web build`) |
+| cargo | `cargo install kula`, or `cargo install --path .` from a checkout |
 | nix | `nix run github:A12N4V/kula` |
 
-One binary. No server, no account. The UI is embedded.
+One binary. No server, no account.
 
 ## Set up a project: `kula init`
 
@@ -87,7 +87,7 @@ The scheme is `kula <verb>`. Graph verbs answer questions, project verbs keep th
 | agents | `agents status\|connect\|sync\|brief\|suggestions\|accept\|dismiss` · `workflow list\|show\|install\|prompt` · `task start [-w workflow]\|show\|done` · `guard list\|check\|hook\|commit` · `memory add\|recall\|edit\|stale\|confirm\|rm` · `pack` · `before` · `verify` · `run -w <workflow> -- <agent>…` · `team save\|start\|stop\|list` · `research init\|start\|try\|status\|stop` (and the MCP tools of the same purpose) |
 | knowledge graph | `kg export [-f ttl\|nt\|jsonld\|rdfxml]` · `kg sparql <query\|@file\|->` · `kg examples` |
 | review | `compare` · `graph-diff` · `check` · `pr` · `issue` · `note` · `sync` |
-| surfaces | `view` (web UI) · `mcp` (agents over stdio) · `status` · `lg` |
+| surfaces | `mcp` (agents over stdio) · `status` · `lg` |
 | git | anything else: `kula commit -am …`, `kula rebase -i`, or `kula git <args>` |
 
 ### `kula lang`
@@ -127,7 +127,7 @@ kula graph isolate @auth                       # re-run a saved scope
 kula graph scopes   ·  kula graph forget auth
 ```
 
-A saved scope stores its selectors and the files they picked. A workflow or task reuses it as `scope = ["@auth"]`. In the UI: **Isolate** in the graph HUD (or <kbd>i</kbd>), *Isolate neighbourhood* on a node's right-click menu, or *Isolate* under a legend filter. MCP agents get the same slice from the `isolate` tool.
+A saved scope stores its selectors and the files they picked. A workflow or task reuses it as `scope = ["@auth"]`. MCP agents get the same slice from the `isolate` tool.
 
 ### For agents: `pack`, `before`, `verify`
 
@@ -182,6 +182,8 @@ kula guard commit                              # the pre-commit check (installed
 
 kula team save ship -m claude=autoresearch:"speed up the indexer" -m cursor=tests -m codex=explore:review
 kula team start ship                           # each agent in its own workflow · kula team stop · kula team list
+kula undo 3f9a2c1 --run r-12                   # roll a swarm back to an earlier op (or a save ref)
+kula schedule watch                            # run scheduled teams in the foreground · list · tick · pause · resume
 
 kula research init --metric "<command>" --goal min --scope "src/index/**" --budget 40
 kula research start [workflow] [--here]        # baseline, on a research/ branch
@@ -213,4 +215,3 @@ The GitHub workflow that `init` writes puts that markdown into the job summary o
 ## Tests
 
 - `cargo test`: the CLI end to end on generated polyglot repositories (init, deps, check, hooks, the graph queries, MCP).
-- `pnpm --dir web test:ui`: builds the UI and the binary, then drives the real app with Playwright (design language, graph, packages, code panel, loader, API auth, phone width). Set `PW_CHROMIUM` to use a local Chromium.

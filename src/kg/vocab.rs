@@ -55,7 +55,7 @@ pub const SCHEMA: &[(&str, &str, &str)] = &[
     ("fences", "property", "Guard → each File it covers."),
 ];
 
-/// Queries worth knowing, for `kula kg examples`, the UI and the MCP tool description.
+/// Queries worth knowing, for `kula kg examples` and the MCP tool description.
 pub const EXAMPLES: &[(&str, &str)] = &[
     (
         "Most-called symbols",

@@ -33,7 +33,7 @@ fn tools() -> Value {
           "inputSchema": s(json!({ "limit": { "type": "integer", "description": "max flows (default 30)" } }), &[]) },
         { "name": "notes", "description": "Human notes and annotations attached to the repo, files and symbols.",
           "inputSchema": s(json!({ "target": { "type": "string" } }), &[]) },
-        { "name": "kula_flows", "description": "Alias of flowmap – the same flows the /api/flowmap endpoint returns, entry points unrolled into ordered steps with branch flags and domains.",
+        { "name": "kula_flows", "description": "Alias of flowmap – entry points unrolled into ordered steps with branch flags and domains.",
           "inputSchema": s(json!({ "limit": { "type": "integer", "description": "max flows (default 30)" } }), &[]) },
         { "name": "kula_fence_explain", "description": "Why a seat may or may not touch a file or symbol: the full fence chain – repository rules, then the team's task and workflow, then the seat's own fence – each layer's verdicts and the one that decided (highest wins).",
           "inputSchema": s(json!({ "target": { "type": "string", "description": "a path, path:name, or a bare symbol name" }, "seat": { "type": "string", "description": "seat name or agent id; omit for no seat" } }), &["target"]) },
@@ -43,13 +43,13 @@ fn tools() -> Value {
           "inputSchema": s(json!({ "op": { "type": "string", "description": "one op id to fetch instead of the list" }, "limit": { "type": "integer", "description": "max ops (default 20)" } }), &[]) },
         { "name": "kula_usage", "description": "The usage ledger of a run (args: run, seat optional): day × model buckets with the four token classes, dollars spent, cache hit rate, EWMA burn rate and ETA to the budget line. Reads .kula/runs/<run>.usage.jsonl and de-duplicates by message id at read time.",
           "inputSchema": s(json!({ "run": { "type": "string", "description": "the run id" }, "seat": { "type": "string", "description": "one seat (team/key); empty means the whole run" } }), &["run"]) },
-        { "name": "kula_events", "description": "A run's scoped activity log: events identified by (run, seat, seq), kinds read/edit/refuse/test/tool/handoff/turn, target = symbol id else path, optional op id and token deltas. The same events /api/runs/{id}/events returns. Replay seeks an offset index, so it is cheap even for long runs.",
+        { "name": "kula_events", "description": "A run's scoped activity log: events identified by (run, seat, seq), kinds read/edit/refuse/test/tool/handoff/turn, target = symbol id else path, optional op id and token deltas. Replay seeks an offset index, so it is cheap even for long runs.",
           "inputSchema": s(json!({ "run": { "type": "string", "description": "the run id whose events to read" }, "seat": { "type": "string", "description": "filter to one seat, e.g. team/alice" }, "from": { "type": "integer", "description": "only events with seq >= this (for tails)" }, "limit": { "type": "integer", "description": "max events (default 200)" } }), &["run"]) },
-        { "name": "kula_blame_agents", "description": "Agent attribution for one file (args: path): per line – the symbol it falls in (B1 id), the seat/run/save op that first introduced it (moved lines keep their original owner), the flow containing the symbol, and the dollars of the run attributed to the line (B6 usage). The same data /api/blame/agents returns.",
+        { "name": "kula_blame_agents", "description": "Agent attribution for one file (args: path): per line – the symbol it falls in (B1 id), the seat/run/save op that first introduced it (moved lines keep their original owner), the flow containing the symbol, and the dollars of the run attributed to the line (B6 usage).",
           "inputSchema": s(json!({ "path": { "type": "string", "description": "repo-relative file path to blame" } }), &["path"]) },
-        { "name": "kula_changelog", "description": "One run's changes grouped by flow (args: run): each hunk a save introduced – flow, path, seat, op, consecutive line count and the dollars attributed to it. The same data /api/runs/{id}/changelog returns. See kula_ops for run ids.",
+        { "name": "kula_changelog", "description": "One run's changes grouped by flow (args: run): each hunk a save introduced – flow, path, seat, op, consecutive line count and the dollars attributed to it. See kula_ops for run ids.",
           "inputSchema": s(json!({ "run": { "type": "string", "description": "the run id" } }), &["run"]) },
-        { "name": "kula_seats", "description": "Every seat as a pure function of kula.toml: the merged spec, its rendered folder under .kula/seats/ with hash8, drift against what is on disk, and lint verdicts (8 checks). The same data /api/seats returns.",
+        { "name": "kula_seats", "description": "Every seat as a pure function of kula.toml: the merged spec, its rendered folder under .kula/seats/ with hash8, drift against what is on disk, and lint verdicts (8 checks).",
           "inputSchema": s(json!({ "render": { "type": "boolean", "description": "render folders now (default true)" } }), &[]) },
         { "name": "context_pack", "description": "The code you need for a task, not whole files: give symbols, files or a plain-language question; get their definitions plus what they use, who uses them, containers and tests, ranked by graph distance and fitted to a token budget (big bodies shrink to signatures). Use it before reading files.",
           "inputSchema": s(json!({ "targets": { "type": "array", "items": { "type": "string" }, "description": "symbol names, path:name, file paths, or a question" }, "budget": { "type": "integer", "description": "token budget (default 6000)" } }), &["targets"]) },
@@ -278,7 +278,7 @@ fn call(repo: &Repo, name: &str, a: &Value) -> Result<Value> {
         "kula_changelog" => {
             let run = str_arg("run");
             if run.is_empty() {
-                json!({ "error": "kula_changelog needs a run id (see kula_ops or /api/runs for ids)" })
+                json!({ "error": "kula_changelog needs a run id (see kula_ops for ids)" })
             } else {
                 match crate::attribution::changelog(repo, &run) {
                     Ok(changes) => json!({ "run": run, "changes": changes }),
@@ -294,14 +294,14 @@ fn call(repo: &Repo, name: &str, a: &Value) -> Result<Value> {
         "kula_events" => {
             let run = str_arg("run");
             if run.is_empty() {
-                json!({ "error": "kula_events needs a run id (see kula_ops or /api/runs for ids)" })
+                json!({ "error": "kula_events needs a run id (see kula_ops for ids)" })
             } else {
                 let seat = str_arg("seat");
                 let from = int_arg("from", 0) as u64;
                 let limit = int_arg("limit", 500);
                 // The very body the route's poll fallback answers with, so
                 // both doors can never disagree.
-                json!(crate::server::run_events_blocking(
+                json!(crate::events::run_events_blocking(
                     &repo.kula_dir(),
                     &run,
                     if seat.is_empty() { None } else { Some(seat.as_str()) },
